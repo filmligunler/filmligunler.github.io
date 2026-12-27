@@ -1,0 +1,182 @@
+// Örnek veri katmanı: her şey yalnızca bu tarayıcıda (localStorage) durur.
+// Kurallar (gizli puan, moderatör yetkisi) burada da uygulanır ki arayüz gerçeğe uygun denensin.
+// Gerçek güvenlik Supabase tarafında, sunucuda sağlanmalı.
+import { CONFIG } from './config.js';
+
+const KEY = 'filmligunler-demo-v1';
+const SESSION = 'filmligunler-demo-oturum';
+const DAY = 864e5;
+const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+// Büyük/küçük harf ve i/ı/İ/I farkını yok sayar (telefon klavyeleri karıştırabiliyor).
+const fold = s => s.trim().replace(/[ıİI]/g, 'i').toLocaleLowerCase('tr');
+const same = (a, b) => fold(a) === fold(b);
+const newCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPRSTUVYZ23456789'[Math.floor(Math.random() * 28)]).join('');
+
+function seed() {
+  const next = new Date();
+  next.setHours(21, 0, 0, 0);
+  next.setDate(next.getDate() + 3); // örnekler hep hafta ortasında başlasın
+  const week = n => { const d = new Date(next); d.setDate(d.getDate() + n * 7); return d.toISOString(); };
+  const names = ['Deniz', 'Ece', 'Mert', 'Zeynep', 'Can', 'Elif', 'Burak', 'Selin', 'Kerem', 'Aslı', 'Onur'];
+  const members = names.map((name, i) => ({ id: 'u' + i, name, pin: '1234', isMod: i === 0, active: true }));
+  const films = [
+    ['f1', 'Selvi Boylum Al Yazmalım', 1977, 'Atıf Yılmaz', null, -4, ''],
+    ['f2', 'Whiplash', 2014, 'Damien Chazelle', 106, -3, ''],
+    ['f3', 'Kış Uykusu', 2014, 'Nuri Bilge Ceylan', 196, -2, 'Uzun film, iki akşama bölebilirsiniz.'],
+    ['f4', 'Parazit', 2019, 'Bong Joon-ho', 132, -1, ''],
+    ['f5', 'Perfect Days', 2023, 'Wim Wenders', 124, 0, 'Sakin bir film. Telefonu kenara koyup izleyin.'],
+    ['f6', 'Sevmek Zamanı', 1965, 'Metin Erksan', null, 1, ''],
+  ].map(([id, title, year, director, minutes, w, note]) => ({ id, title, year, director, minutes, note, poster: '', rateAt: week(w) }));
+  const scores = {
+    f1: [9, 9.5, 8, 10, 7.5, 9, null, 9, 8.5, 9.5, 8],
+    f2: [9, 8.5, 10, 8, 9, 7.5, 9.5, 8, 9, null, 9],
+    f3: [8.5, 6, 7, 9, 5.5, 8, null, 7.5, 6.5, 9, null],
+    f4: [9, 9.5, 9, 8.5, 9, 10, 8, 9, null, 8.5, 9.5],
+    f5: [null, 8, null, 9, null, 7.5, 6.5, null, null, 8.5, null],
+  };
+  const comments = {
+    f1: { 1: 'Sevgi neydi? Her izleyişte aynı yerde dağılıyorum.', 4: 'Müziği filmin yarısı.', 9: 'Finaldeki seçim hâlâ tartışılır.' },
+    f2: { 2: 'Son on dakikada nefes almadım.', 5: 'Hocanın yöntemini savunan varsa konuşalım.', 8: 'Bateriye başlama isteği verdi, bir günde geçti.' },
+    f3: { 1: 'Diyaloglar güzel ama bana uzun geldi.', 3: 'Kapadokya kışı ayrı bir karakter gibi.', 4: 'İkinci yarıda koptum.' },
+    f4: { 0: 'Merdiven kullanımı çok iyi düşünülmüş.', 5: 'Kusursuz. Tür değiştirdiği an unutulmaz.', 6: 'Beklentim çok yüksekti, yine de sevdim.' },
+    f5: { 3: 'Küçük şeylerin filmi.' },
+  };
+  const ratings = [];
+  for (const f in scores) scores[f].forEach((score, i) => {
+    if (score != null) ratings.push({ filmId: f, memberId: 'u' + i, score, comment: comments[f][i] || '' });
+  });
+  const ago = n => new Date(Date.now() - n * DAY).toISOString();
+  const stars = [[3, 'Kış Uykusu için hazırladığı sahne notları', 13], [5, 'Parazit tartışmasını açan yorum', 6], [3, 'Dört haftadır ilk puan veren üye', 5],
+    [2, 'Whiplash gecesini organize etti', 20], [9, 'Gelecek ay için film listesi hazırladı', 3], [1, 'Yeni üyeye grubu anlattı', 34], [3, 'Yönetmen hakkında bilgi paylaştı', 40]]
+    .map(([m, reason, d], i) => ({ id: 's' + i, memberId: 'u' + m, reason, at: ago(d) }));
+  const news = [
+    { id: 'n1', text: 'Bu haftanın filmi Perfect Days. Puanlarınızı geri sayım bitmeden girmeyi unutmayın.', at: ago(1) },
+    { id: 'n2', text: 'Gelecek ay için film önerilerinizi gruba yazabilirsiniz.', at: ago(5) }];
+  return { inviteCode: 'FILM24', members, films, ratings, stars, news };
+}
+
+let db;
+try { db = JSON.parse(localStorage.getItem(KEY)); } catch { /* bozuk kayıt: yeniden kur */ }
+if (!db) { db = seed(); save(); }
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch { throw Error('Cihazda yer kalmadı, kaydedilemedi.'); }
+}
+const me = () => db.members.find(m => m.id === localStorage.getItem(SESSION) && m.active);
+const user = () => me() || fail('Önce giriş yapmalısın.');
+const mod = () => (user().isMod ? me() : fail('Bunu yalnızca moderatör yapabilir.'));
+const fail = msg => { throw Error(msg); };
+const revealed = f => new Date(f.rateAt) <= new Date();
+const checkPin = pin => /^\d{4}$/.test(pin) || fail('PIN 4 rakam olmalı.');
+const film = fid => db.films.find(f => f.id === fid) || fail('Film bulunamadı.');
+const member = mid => db.members.find(m => m.id === mid) || fail('Üye bulunamadı.');
+
+export const store = {
+  isDemo: true,
+
+  async login(name, pin) {
+    const m = db.members.find(m => m.active && same(m.name, name));
+    if (!m || m.pin !== pin) fail('İsim veya PIN yanlış.');
+    localStorage.setItem(SESSION, m.id);
+  },
+  async join(code, name, pin) {
+    if (!same(code, db.inviteCode)) fail('Davet kodu yanlış.');
+    name = name.trim();
+    if (!name) fail('İsmini yaz.');
+    checkPin(pin);
+    if (db.members.some(m => m.active && same(m.name, name))) fail('Bu isim kullanılıyor. Soyadının baş harfini ekleyebilirsin.');
+    const m = { id: id(), name, pin, isMod: false, active: true };
+    db.members.push(m); save();
+    localStorage.setItem(SESSION, m.id);
+  },
+  async logout() { localStorage.removeItem(SESSION); },
+
+  // Ekranların ihtiyaç duyduğu her şey. Giriş yoksa null.
+  async load() {
+    const u = me();
+    if (!u) return null;
+    const films = [...db.films].sort((a, b) => a.rateAt.localeCompare(b.rateAt));
+    const current = films.find(f => !revealed(f));
+    const visible = films.filter(f => u.isMod || revealed(f) || f === current);
+    const open = new Set(films.filter(revealed).map(f => f.id));
+    const rated = {};
+    for (const r of db.ratings) (rated[r.filmId] ||= []).push(r.memberId);
+    return structuredClone({
+      me: { id: u.id, name: u.name, isMod: u.isMod },
+      inviteCode: u.isMod ? db.inviteCode : null,
+      members: db.members.map(({ pin, ...m }) => m),
+      films: visible,
+      ratings: db.ratings.filter(r => open.has(r.filmId) || r.memberId === u.id),
+      rated, stars: db.stars, news: db.news,
+    });
+  },
+
+  async saveRating(filmId, score, comment) {
+    const u = user(), f = film(filmId);
+    const steps = (score - CONFIG.scoreMin) / CONFIG.scoreStep;
+    if (!(score >= CONFIG.scoreMin && score <= CONFIG.scoreMax) || Math.abs(steps - Math.round(steps)) > 1e-6) fail('Önce puanını seç.');
+    const old = db.ratings.find(r => r.filmId === filmId && r.memberId === u.id);
+    if (old && revealed(f)) fail('Sonuçlar açıldı, puan artık değiştirilemez.');
+    comment = comment.trim().slice(0, 1000);
+    if (old) Object.assign(old, { score, comment });
+    else db.ratings.push({ filmId, memberId: u.id, score, comment });
+    save();
+  },
+
+  async saveFilm(data) {
+    mod();
+    const title = data.title.trim();
+    if (!title) fail('Film adını yaz.');
+    const when = new Date(data.rateAt);
+    if (isNaN(when)) fail('Puanlama zamanını seç.');
+    const old = data.id && film(data.id);
+    const rateAt = when.toISOString();
+    if (old && revealed(old) && rateAt !== old.rateAt) fail('Sonuçları açılmış filmin zamanı değiştirilemez.');
+    if (!(old && revealed(old)) && when <= new Date()) fail('Puanlama zamanı ileri bir tarih olmalı.');
+    const f = { title, director: data.director.trim(), year: data.year || null, minutes: data.minutes || null, note: data.note.trim(), genre: data.genre.trim(), overview: data.overview.trim(), imdbId: data.imdbId, imdbRating: data.imdbRating || null, poster: data.poster || '', rateAt };
+    const before = structuredClone(db.films);
+    if (old) Object.assign(old, f); else db.films.push({ id: id(), ...f });
+    try { save(); } catch (e) { db.films = before; throw e; }
+  },
+  async deleteFilm(fid) {
+    mod();
+    db.films = db.films.filter(f => f.id !== fid);
+    db.ratings = db.ratings.filter(r => r.filmId !== fid);
+    save();
+  },
+
+  async addStar(memberId, reason) {
+    mod(); member(memberId);
+    if (!reason.trim()) fail('Yıldızın sebebini yaz.');
+    db.stars.push({ id: id(), memberId, reason: reason.trim(), at: new Date().toISOString() }); save();
+  },
+  async deleteStar(sid) { mod(); db.stars = db.stars.filter(s => s.id !== sid); save(); },
+
+  async addNews(text) {
+    mod();
+    if (!text.trim()) fail('Duyuru metnini yaz.');
+    db.news.push({ id: id(), text: text.trim(), at: new Date().toISOString() }); save();
+  },
+  async deleteNews(nid) { mod(); db.news = db.news.filter(n => n.id !== nid); save(); },
+
+  async removeMember(mid) {
+    const u = mod();
+    if (mid === u.id) fail('Önce moderatörlüğü başka birine devret.');
+    member(mid).active = false; save();
+  },
+  async resetPin(mid, pin) { mod(); checkPin(pin); member(mid).pin = pin; save(); },
+  async changePin(oldPin, pin) {
+    const u = user();
+    if (u.pin !== oldPin) fail('Şimdiki PIN yanlış.');
+    checkPin(pin); u.pin = pin; save();
+  },
+  async makeMod(mid) {
+    const u = mod(), m = member(mid);
+    if (!m.active) fail('Bu üye grupta değil.');
+    u.isMod = false; m.isMod = true; save();
+  },
+  async renewCode() { mod(); db.inviteCode = newCode(); save(); },
+
+  async resetDemo() { db = seed(); save(); localStorage.removeItem(SESSION); },
+};
