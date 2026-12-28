@@ -118,10 +118,12 @@ function viewHome() {
     ${installCard()}</main>`;
 }
 
+let sort = 'new';   // arşiv sıralaması; filme girip dönünce ve ekran yenilenince korunur
+const sorted = () => sort === 'top' ? past().sort((a, b) => (mean(b) ?? -1) - (mean(a) ?? -1)) : past();
 function viewArchive() {
-  const list = past();
+  const list = sorted();
   return `${head('Biletlerimiz')}<main>${list.length
-    ? `<section><select id="sort" aria-label="Sırala"><option value="new">En yeni</option><option value="top">En yüksek puan</option></select><div id="list">${list.map(filmRow).join('')}</div></section>`
+    ? `<section><select id="sort" aria-label="Sırala"><option value="new">En yeni</option><option value="top"${sort === 'top' ? ' selected' : ''}>En yüksek puan</option></select><div id="list">${list.map(filmRow).join('')}</div></section>`
     : ticket(mascot + '<div><h2>Koleksiyon boş</h2></div>', '<p>Sonuçları açılan filmlerin biletleri burada birikir.</p>')}</main>`;
 }
 
@@ -238,6 +240,11 @@ const nameField = (value = '') => field('name', 'Ad soyad', 'required maxlength=
 /* ---------- çizim ---------- */
 const routes = { film: viewHome, arsiv: viewArchive, yildiz: viewStars, grup: viewGroup, profil: viewProfile, yonet: viewManage };
 let lastRoute = null;
+// Geri dönülen sayfa kalınan yerden açılır; alttaki bölümlere ya da bir bağlantıya dokununca en üstten.
+const spots = new Map();
+let toTop = '';
+history.scrollRestoration = 'manual';
+document.addEventListener('click', e => { const a = e.target.closest('a[href^="#"]'); if (a) toTop = a.matches('.back') ? '' : a.hash; });
 
 let shown = '';             // son çizilen verinin özeti; değişmediyse ekran yeniden çizilmez
 const digest = s => s && JSON.stringify({ ...s, now: 0, skew: 0 }, (k, v) => k === 'poster' ? 0 : v);
@@ -269,11 +276,13 @@ function render() {
   const tabs = [['film', 'Film'], ['arsiv', 'Arşiv'], ['yildiz', 'Yıldızlar'], ['grup', 'Grup'], ['profil', 'Profil']];
   if (S.me.isMod) tabs.push(['yonet', 'Yönet']);
   const tab = !id ? key : key === 'film' ? 'arsiv' : id === S.me.id ? 'profil' : 'grup';
+  const moved = location.hash !== lastRoute;
+  if (moved && lastRoute !== null) spots.set(lastRoute, scrollY);
   app.innerHTML = (id && key === 'film' ? viewFilm(id) : routes[key](id)) +
     `<nav aria-label="Bölümler">${tabs.map(([k, l]) => `<a href="#${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span></a>`).join('')}</nav>`;
   const cur = current();
   revealAt = cur ? new Date(cur.rateAt) : null;
-  if (location.hash !== lastRoute) { scrollTo(0, 0); lastRoute = location.hash; }
+  if (moved) { scrollTo(0, toTop === location.hash ? 0 : spots.get(location.hash) || 0); lastRoute = location.hash; toTop = ''; }
 }
 
 let toastTimer;
@@ -397,7 +406,7 @@ const acts = {
     bgPick = c; $('#big-av .av').style.background = c;
     document.querySelectorAll('.swatches button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === c));
   },
-  logout: async () => { await store.logout(); draft = null; bgPick = ''; location.hash = ''; await refresh(); },
+  logout: async () => { await store.logout(); spots.clear(); sort = 'new'; draft = null; bgPick = ''; location.hash = ''; await refresh(); },
   nudge: dir => { const s = $('#score'); dir > 0 ? s.stepUp() : s.stepDown(); pickScore(); keepDraft(); },
   install: async () => { const e = installEvent; installEvent = null; await e?.prompt(); render(); },
   'film-form': filmForm,
@@ -560,9 +569,8 @@ document.addEventListener('touchend', async () => {
 document.addEventListener('touchcancel', ptrEnd);
 document.addEventListener('change', e => {
   if (e.target.id !== 'sort') return;
-  const list = past();
-  if (e.target.value === 'top') list.sort((a, b) => (mean(b) ?? -1) - (mean(a) ?? -1));
-  $('#list').innerHTML = list.map(filmRow).join('');
+  sort = e.target.value;
+  $('#list').innerHTML = sorted().map(filmRow).join('');
 });
 // Arama kutusunda Enter formu kaydetmesin; puan kutusunda sıradaki üyeye geçsin.
 document.addEventListener('keydown', e => {
