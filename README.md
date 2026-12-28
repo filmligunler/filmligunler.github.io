@@ -11,10 +11,10 @@ Veriler Supabase'de ortak durur.
 - Veri katmanı: `js/store-supabase.js` (gerçek), `js/store-demo.js` (örnek)
 
 ## Kurallar
-- Puan ve yorumlar sonuç zamanına kadar gizlidir (moderatörden de). Yalnızca kimin puan verdiği görünür.
+- Puan ve yorumlar sonuç zamanına kadar gizlidir (başkandan da). Yalnızca kimin puan verdiği görünür.
 - Sonuçlar açılınca verilmiş puan değişmez; vermemiş olan sonradan bir kez ekleyebilir.
-- Sıradaki filmleri açıklanana kadar yalnızca moderatör görür.
-- Uygulamadan önce izlenmiş filmleri ve puanlarını moderatör girer ve düzeltir; uygulamada oylanan filmlerin puanlarına dokunamaz.
+- Sıradaki filmleri açıklanana kadar yalnızca başkan görür.
+- Uygulamadan önce izlenmiş filmleri ve puanlarını başkan girer ve düzeltir; uygulamada oylanan filmlerin puanlarına dokunamaz.
 - Gruptan çıkan üyenin eski puanları arşivde kalır.
 
 ## Güvenlik

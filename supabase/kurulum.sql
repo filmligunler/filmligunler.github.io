@@ -1,6 +1,6 @@
 -- Filmligünler veritabanı kurulumu.
 -- Supabase > SQL Editor'a tamamını yapıştırıp Run de. Tekrar çalıştırmak verileri silmez.
--- Üyeler, moderatör ve çizimler ayrı bir dosyadan yüklenir (bilgisayarda: ozel/uyeler.sql); isimler herkese açık depoya konmaz.
+-- Üyeler, başkan ve çizimler ayrı bir dosyadan yüklenir (bilgisayarda: ozel/uyeler.sql); isimler herkese açık depoya konmaz.
 --
 -- Tablolar "fg" şemasında durur ve dışarıya kapalıdır. Uygulama yalnızca aşağıdaki
 -- public.fg_* fonksiyonlarını çağırabilir; bütün kurallar onların içinde uygulanır.
@@ -44,7 +44,7 @@ alter table fg.films add column if not exists genre text not null default '' che
 alter table fg.films add column if not exists overview text not null default '' check (char_length(overview) <= 2000);
 alter table fg.films add column if not exists imdb_id text not null default '' check (imdb_id ~ '^(tt[0-9]{5,12})?$');
 alter table fg.films add column if not exists imdb_rating numeric(3,1) check (imdb_rating between 1 and 10);
--- old: uygulamadan önce izlenmiş film; puanlarını moderatör girer ve düzeltir.
+-- old: uygulamadan önce izlenmiş film; puanlarını başkan girer ve düzeltir.
 alter table fg.films add column if not exists old boolean not null default false;
 -- Giriş yalnızca isimle: eski PIN alanları kalkar. slug: hazır profilin değişmeyen anahtarı.
 alter table fg.settings drop column if exists setup_code;
@@ -101,7 +101,7 @@ alter table fg.members drop constraint if exists members_name_check;
 alter table fg.members add constraint members_name_check check (char_length(name) between 1 and 25);
 
 create unique index if not exists members_name on fg.members (fg.fold(name)) where active;
-create unique index if not exists members_one_mod on fg.members (is_mod) where is_mod;
+drop index if exists fg.members_one_mod; -- birden fazla başkan olabilir
 
 create or replace function fg.code(n int) returns text language sql volatile set search_path = '' as
 $$ select string_agg(substr('ABCDEFGHJKMNPRSTUVYZ23456789', 1 + get_byte(extensions.gen_random_bytes(1), 0) % 28, 1), '')
@@ -122,7 +122,7 @@ end $$;
 create or replace function fg.moderator(p_token text) returns fg.members language plpgsql stable set search_path = '' as $$
 declare m fg.members := fg.me(p_token);
 begin
-  if not m.is_mod then raise exception 'Bunu yalnızca moderatör yapabilir.'; end if;
+  if not m.is_mod then raise exception 'Bunu yalnızca başkan yapabilir.'; end if;
   return m;
 end $$;
 
@@ -279,8 +279,8 @@ begin
   end if;
 end $$;
 
--- Eski film: tarihi geçmiştedir, üyelerin puanlarını moderatör girer. Yalnızca "old" filmlerde çalışır;
--- uygulamada oylanan filmlerin puanlarına moderatör dokunamaz.
+-- Eski film: tarihi geçmiştedir, üyelerin puanlarını başkan girer. Yalnızca "old" filmlerde çalışır;
+-- uygulamada oylanan filmlerin puanlarına başkan dokunamaz.
 -- p_ratings: {"üye id": puan ya da null}; null o puanı siler, listede olmayan üyeye dokunulmaz, yorumlar korunur.
 create or replace function public.fg_save_old_film(p_token text, p_id uuid, p_title text, p_director text, p_year int, p_minutes int, p_note text, p_poster text, p_rate_at timestamptz,
   p_genre text, p_overview text, p_imdb_id text, p_imdb_rating numeric, p_ratings jsonb) returns void
@@ -342,7 +342,7 @@ create or replace function public.fg_remove_member(p_token text, p_member uuid) 
 language plpgsql volatile security definer set search_path = '' as $$
 declare u fg.members := fg.moderator(p_token);
 begin
-  if p_member = u.id then raise exception 'Önce moderatörlüğü başka birine devret.'; end if;
+  if p_member = u.id then raise exception 'Önce başkanlığı başka birine devret.'; end if;
   update fg.members set active = false where id = p_member;
   delete from fg.sessions where member_id = p_member;
 end $$;

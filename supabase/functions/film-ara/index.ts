@@ -1,6 +1,6 @@
 // Film arama: TMDB (bilgi ve afiş) + OMDb (IMDb puanı).
 // Supabase > Edge Functions'ta "film-ara" adıyla yayınlanır, "Verify JWT" kapalı olmalı.
-// Gizli ayarlar (Secrets): TMDB_KEY ve OMDB_KEY. Yalnızca grubun moderatörü kullanabilir.
+// Gizli ayarlar (Secrets): TMDB_KEY ve OMDB_KEY. Yalnızca grubun başkanı kullanabilir.
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -59,7 +59,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
     const { token, q, id } = await req.json();
-    if (!(await isModerator(req, token))) return reply({ error: 'Bunu yalnızca moderatör yapabilir.' }, 403);
+    if (!(await isModerator(req, token))) return reply({ error: 'Bunu yalnızca başkan yapabilir.' }, 403);
 
     if (Number.isInteger(id)) {
       const m = await tmdb(`/movie/${id}`, { append_to_response: 'credits,external_ids' });

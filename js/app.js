@@ -106,7 +106,7 @@ function viewHome() {
   const f = fresh ? last : cur, other = fresh ? cur : last;
   const news = [...S.news].sort((a, b) => b.at.localeCompare(a.at))[0];
   if (!f) return `${head('Gişe henüz kapalı')}<main>${ticket(mascot + `<div><h2>${S.me.isMod ? 'Haftanın filmini ekle' : 'Sıradaki film bekleniyor'}</h2></div>`,
-    `<p>${S.me.isMod ? 'Film eklenince geri sayım başlar ve herkes puanını girebilir.' : 'Moderatör filmi duyurunca bileti burada göreceksin.'}</p>`)}${S.me.isMod ? btn('film-form', 'Film ekle', 'main') : ''}${last ? `<section><h2>Son izlenen</h2>${filmRow(last)}</section>` : ''}${installCard()}</main>`;
+    `<p>${S.me.isMod ? 'Film eklenince geri sayım başlar ve herkes puanını girebilir.' : 'Başkan filmi duyurunca bileti burada göreceksin.'}</p>`)}${S.me.isMod ? btn('film-form', 'Film ekle', 'main') : ''}${last ? `<section><h2>Son izlenen</h2>${filmRow(last)}</section>` : ''}${installCard()}</main>`;
   const total = active().length, done = total - missing(f).length;
   return `${head(open(f) ? 'Ne düşündük?' : 'Haftanın bileti')}<main>
     ${open(f) ? results(f) : filmTicket(f)}
@@ -139,7 +139,7 @@ function viewStars() {
   return `${head('Yıldızlar')}<main>
     ${S.me.isMod ? btn('star-form', 'Yıldız ver', 'main') : ''}
     ${table.length ? `<ul class="ls stars">${table.map(({ m, stars }) => `<li>${avatar(m)}<div><strong>${profileLink(m.id)}</strong>${stars.map(s => `<div class="why"><p>${esc(s.reason)}</p><small>${day(s.at)}</small>${S.me.isMod ? btn('del-star', 'Geri al', 'quiet', `data-id="${s.id}"`) : ''}</div>`).join('')}</div><b><span role="img" aria-label="Toplam ${stars.length} yıldız">${stars.length}${icon('yildiz')}</span></b></li>`).join('')}</ul>`
-      : empty('Henüz yıldız yok', S.me.isMod ? 'Öne çıkan bir üyeye yıldız verdiğinde burada görünür.' : 'Moderatör, öne çıkan üyelere yıldız verdiğinde burada görünür.')}</main>`;
+      : empty('Henüz yıldız yok', S.me.isMod ? 'Öne çıkan bir üyeye yıldız verdiğinde burada görünür.' : 'Başkan, öne çıkan üyelere yıldız verdiğinde burada görünür.')}</main>`;
 }
 
 const avatar = (m, bg = m?.bg) => `<i class="av" aria-hidden="true"${bg ? ` style="background:${esc(bg)}"` : ''}>${m?.img ? `<img src="${esc(m.img)}" alt="">` : esc([...(m?.name || '?')][0].toLocaleUpperCase('tr'))}</i>`;
@@ -166,13 +166,13 @@ function viewGroup() {
   const voted = m => cur && (S.rated[cur.id] || []).includes(m.id);
   const del = n => S.me.isMod ? btn('del-news', 'Sil', 'quiet', `data-id="${n.id}"`) : '';
   return `${head('Grup')}<main>
-    ${ticket(`<img class="logo" src="icons/logo.png" width="120" height="120" alt=""><div><h2>${esc(CONFIG.groupName)}</h2><p>${people.length} üye</p><p>Moderatör: ${esc(people.filter(m => m.isMod).map(m => m.name).join(', '))}</p></div>`,
+    ${ticket(`<img class="logo" src="icons/logo.png" width="120" height="120" alt=""><div><h2>${esc(CONFIG.groupName)}</h2><p>${people.length} üye</p><p>Başkan: ${esc(people.filter(m => m.isMod).map(m => m.name).join(', '))}</p></div>`,
       stats([['İzlenen', `${seen.length} film`], ['Ortalama', means.length ? avg(means.reduce((t, x) => t + x, 0) / means.length) : '–'], ['Verilen', `${S.stars.length} yıldız`]]))}
     <section><div class="sec"><h2>Duyurular</h2>${S.me.isMod ? btn('news-form', 'Duyuru yaz', 'quiet') : ''}</div>
       ${last ? `<div class="news"><p>${esc(last.text)}</p><div class="sec"><small>${day(last.at)}</small>${del(last)}</div></div>` : '<p>Henüz duyuru yok.</p>'}
       ${older.length ? `<details class="plain"><summary>Önceki duyurular (${older.length})</summary><ul class="log">${older.map(n => `<li><div><p>${esc(n.text)}</p><small>${day(n.at)}</small></div>${del(n)}</li>`).join('')}</ul></details>` : ''}</section>
     <section><h2>Üyeler</h2>${cur ? `<p class="sub">${people.every(voted) ? 'Bu hafta herkes puan verdi.' : `Bu hafta ${people.filter(voted).length} kişi puan verdi, ${people.length - people.filter(voted).length} kişi bekleniyor.`}</p>` : ''}
-      <ul class="rows">${people.map(m => `<li><a href="#profil/${esc(m.id)}">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong><small>${[m.id === S.me.id && 'sen', m.isMod && 'moderatör', cur && (voted(m) ? 'puan verdi' : 'puanı bekleniyor')].filter(Boolean).join(', ').replace(/^./, c => c.toLocaleUpperCase('tr'))}</small></span>${starsOf(m.id) ? `<span class="n" role="img" aria-label="${starsOf(m.id)} yıldız">${starsOf(m.id)}${icon('yildiz')}</span>` : ''}${icon('ileri')}</a></li>`).join('')}</ul></section>
+      <ul class="rows">${people.map(m => `<li><a href="#profil/${esc(m.id)}">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong><small>${[m.id === S.me.id && 'sen', m.isMod && 'başkan', cur && (voted(m) ? 'puan verdi' : 'puanı bekleniyor')].filter(Boolean).join(', ').replace(/^./, c => c.toLocaleUpperCase('tr'))}</small></span>${starsOf(m.id) ? `<span class="n" role="img" aria-label="${starsOf(m.id)} yıldız">${starsOf(m.id)}${icon('yildiz')}</span>` : ''}${icon('ileri')}</a></li>`).join('')}</ul></section>
     ${installCard()}
     <section class="credit"><a href="https://www.themoviedb.org/" target="_blank" rel="noopener"><img src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB" width="92" loading="lazy"></a><p>Film bilgileri ve afişler TMDB'den, IMDb puanları OMDb'den alınır. This product uses the TMDB API but is not endorsed or certified by TMDB.</p></section>
     ${store.isDemo ? `<section class="demo"><h2>Deneme sürümü</h2><p>Buradaki kişiler, puanlar ve yorumlar örnektir. Yaptığın değişiklikler yalnızca bu cihazda kalır.</p>${btn('reset-demo', 'Örnek verileri sıfırla')}</section>` : ''}</main>`;
@@ -185,7 +185,7 @@ function viewProfile(id = S.me.id) {
   const best = v.reduce((a, x) => !a || x.r.score > a.r.score ? x : a, null), n = starsOf(id);
   const film = ({ f, r }, note = '') => `<li><a href="#film/${esc(f.id)}"><span class="thumb">${poster(f, 'mini')}</span><span class="t"><strong>${esc(f.title)}</strong><small>${note || day(f.rateAt)}</small>${r.comment ? `<span class="say">${esc(r.comment)}</span>` : ''}</span><span class="n">${num(r.score)}</span></a></li>`;
   return `${head(own ? 'Profilin' : 'Profil', own ? '' : link)}<main>
-    ${ticket(`${avatar(m)}<div><h2 class="xl">${esc(m.name)}</h2><p>${m.isMod ? 'Moderatör' : m.active ? 'Üye' : 'Eski üye'}</p>${best ? `<p>En yüksek puanı: ${esc(best.f.title)}</p>` : ''}</div>`,
+    ${ticket(`${avatar(m)}<div><h2 class="xl">${esc(m.name)}</h2><p>${m.isMod ? 'Başkan' : m.active ? 'Üye' : 'Eski üye'}</p>${best ? `<p>En yüksek puanı: ${esc(best.f.title)}</p>` : ''}</div>`,
       stats([['Puanladığı', `${v.length} film`], ['Ortalaması', v.length ? avg(v.reduce((t, x) => t + x.r.score, 0) / v.length) : '–'], ['Topladığı', `${n} yıldız`]]), 'who-is')}
     ${secret ? `<section><h2>Bu hafta</h2><ul class="rows">${film({ f: cur, r: secret }, 'Sonuçlar açılana kadar yalnızca sen görürsün')}</ul></section>` : ''}
     <section><h2>${own ? 'İzlediklerin' : 'İzledikleri'}</h2>${v.length ? `<ul class="rows">${v.map(x => film(x)).join('')}</ul>` : `<p class="sub">${own ? 'Puan verdiğin filmler, sonuçları açılınca burada birikir.' : 'Sonuçları açılan bir filme henüz puan vermedi.'}</p>`}</section>
@@ -211,7 +211,7 @@ function viewManage() {
     <section><h2>WhatsApp'ta paylaş</h2><p class="sub">Metin hazır açılır, sen grubu seçip gönderirsin.</p><ul class="rows">
       ${cur ? row('share-film', 'Haftanın filmi', esc(cur.title)) + (wait.length ? row('share-remind', 'Puan hatırlatması', `${wait.length} kişi bekleniyor`) : '') : ''}${last ? row('share-results', 'Son sonuçlar', esc(last.title), last.id) : ''}${row('share-invite', 'Gruba davet', 'Davet linkini gruba gönder')}</ul></section>
     <section><div class="sec"><h2>Üyeler</h2>${btn('add-form', 'Üye ekle', 'quiet')}</div><div class="invite"><p><small>Davet kodu</small><strong class="code">${esc(S.inviteCode)}</strong></p>${btn('renew-code', 'Yenile', 'quiet')}</div>
-      <ul class="rows">${people.map(m => m.isMod ? `<li class="still">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong><small>Moderatör</small></span></li>` : row('member', esc(m.name), '', m.id, avatar(m))).join('')}</ul></section></main>`;
+      <ul class="rows">${people.map(m => m.isMod ? `<li class="still">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong><small>Başkan</small></span></li>` : row('member', esc(m.name), '', m.id, avatar(m))).join('')}</ul></section></main>`;
 }
 
 function installCard() {
@@ -229,7 +229,7 @@ function viewAuth() {
       ${askCode ? `${field('code', 'Davet kodu', 'required autocomplete="off" autocapitalize="characters"')}<p class="hint">Gruptaki davet linkine dokunarak açarsan kod gerekmez.</p>` : ''}
       <button class="main">Giriş yap</button>
     </form>
-    ${store.isDemo ? `<section class="demo"><h2>Deneme sürümü</h2><p>Örnek üyelerden biriyle hemen girebilirsin.</p><div class="acts">${store.demoNames().map((n, i) => btn('demo', i ? 'Üye olarak dene' : 'Moderatör olarak dene', '', `data-id="${esc(n)}"`)).join('')}</div></section>` : ''}</main></div>`;
+    ${store.isDemo ? `<section class="demo"><h2>Deneme sürümü</h2><p>Örnek üyelerden biriyle hemen girebilirsin.</p><div class="acts">${store.demoNames().map((n, i) => btn('demo', i ? 'Üye olarak dene' : 'Başkan olarak dene', '', `data-id="${esc(n)}"`)).join('')}</div></section>` : ''}</main></div>`;
 }
 
 const field = (id, label, attrs = '', value = '') => `<label for="f-${id}">${label}</label><input id="f-${id}" name="${id}" value="${esc(value)}" ${attrs}>`;
@@ -332,7 +332,7 @@ async function pickFilm(id) {
 
 const inArchive = (title, id) => S.films.some(f => f.id !== id && cleanName(f.title) === cleanName(title));
 let oldDate = '';           // arka arkaya eski film girerken son yazılan tarih
-// Eski film: kısa form. Film aramadan dolar, moderatör tarihi ve üyelerin puanlarını yazar.
+// Eski film: kısa form. Film aramadan dolar, başkan tarihi ve üyelerin puanlarını yazar.
 function oldForm(id) {
   picked = ''; searchNo++; clearTimeout(searchTimer);
   const f = S.films.find(f => f.id === id), rs = f ? ratingsOf(f) : [];
@@ -411,8 +411,8 @@ const acts = {
   'name-form': () => openSheet('Adını değiştir', `<form data-form="rename">${nameField(S.me.name)}<p class="hint">Harfler küçük yazılır. Yeni adın giriş bilgin de olur, bir dahaki girişte onu yazarsın.</p><button class="main">Kaydet</button></form>`),
   'bg-form': () => { bgPick = S.me.bg; openSheet('Arka plan rengi', `<form data-form="bg">${colorPicker()}<button class="main">Kaydet</button></form>`); },
   'add-form': () => openSheet('Üye ekle', `<form data-form="add">${nameField()}<p class="hint">Üye bu adla giriş yapar. Çizimi olmayan üyelerde ismin baş harfi görünür.</p><button class="main">Ekle</button></form>`),
-  member: id => openSheet(esc(name(id)), `<p>Giriş yaparken yazdığı ad: ${esc(name(id))}</p><div class="acts">${btn('make-mod', 'Moderatör yap', '', `data-id="${esc(id)}"`)}${btn('del-member', 'Gruptan çıkar', 'danger', `data-id="${esc(id)}"`)}</div>`),
-  'make-mod': id => ask('Moderatörlük devredilsin mi?', `${esc(name(id))} moderatör olur, sen normal üye olursun.`, 'Devret', async () => { await store.makeMod(id); location.hash = 'film'; await done('Moderatörlük devredildi.'); }),
+  member: id => openSheet(esc(name(id)), `<p>Giriş yaparken yazdığı ad: ${esc(name(id))}</p><div class="acts">${btn('make-mod', 'Başkan yap', '', `data-id="${esc(id)}"`)}${btn('del-member', 'Gruptan çıkar', 'danger', `data-id="${esc(id)}"`)}</div>`),
+  'make-mod': id => ask('Başkanlık devredilsin mi?', `${esc(name(id))} başkan olur, sen normal üye olursun.`, 'Devret', async () => { await store.makeMod(id); location.hash = 'film'; await done('Başkanlık devredildi.'); }),
   'del-member': id => ask('Üye çıkarılsın mı?', `${esc(name(id))} artık giriş yapamaz. Eski puanları ve yorumları arşivde kalır.`, 'Gruptan çıkar', async () => { await store.removeMember(id); await done('Üye çıkarıldı.'); }),
   'renew-code': () => ask('Davet kodu yenilensin mi?', 'Eski davet linkiyle artık giriş yapılamaz. Şimdi girmiş olanlar etkilenmez; gruba yeni linki göndermen gerekir.', 'Kodu yenile', async () => { await store.renewCode(); await done('Davet kodu yenilendi.'); }),
   'reset-demo': () => ask('Örnek veriler sıfırlansın mı?', 'Denerken yaptığın bütün değişiklikler silinir.', 'Sıfırla', async () => { await store.resetDemo(); draft = null; localStorage.removeItem(INVITE); location.hash = ''; await done('Örnek veriler yenilendi.'); }),

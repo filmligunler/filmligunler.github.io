@@ -1,5 +1,5 @@
 // Örnek veri katmanı: her şey yalnızca bu tarayıcıda (localStorage) durur.
-// Kurallar (gizli puan, moderatör yetkisi) burada da uygulanır ki arayüz gerçeğe uygun denensin.
+// Kurallar (gizli puan, başkan yetkisi) burada da uygulanır ki arayüz gerçeğe uygun denensin.
 // Gerçek güvenlik Supabase tarafında, sunucuda sağlanmalı.
 import { CONFIG } from './config.js';
 import { artUrl, cleanName } from './ui.js';
@@ -70,7 +70,7 @@ function save() {
 }
 const me = () => db.members.find(m => m.id === localStorage.getItem(SESSION) && m.active);
 const user = () => me() || fail('Önce giriş yapmalısın.');
-const mod = () => (user().isMod ? me() : fail('Bunu yalnızca moderatör yapabilir.'));
+const mod = () => (user().isMod ? me() : fail('Bunu yalnızca başkan yapabilir.'));
 const fail = msg => { throw Error(msg); };
 const revealed = f => new Date(f.rateAt) <= new Date();
 function freeName(name, self) {
@@ -182,7 +182,7 @@ export const store = {
 
   async removeMember(mid) {
     const u = mod();
-    if (mid === u.id) fail('Önce moderatörlüğü başka birine devret.');
+    if (mid === u.id) fail('Önce başkanlığı başka birine devret.');
     member(mid).active = false; save();
   },
   async makeMod(mid) {
