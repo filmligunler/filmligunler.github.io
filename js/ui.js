@@ -2,7 +2,9 @@
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const num = n => n.toLocaleString('tr-TR', { maximumFractionDigits: 1 });
 export const avg = n => n.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-export const day = iso => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
+// Bu yıldan önceki tarihlerde yıl da yazılır.
+export const day = iso => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+export const clock = iso => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 export const when = iso => new Date(iso).toLocaleString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 export const localInput = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 
@@ -11,8 +13,10 @@ const paths = {
   arsiv: '<path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 4h18v4H3zM10 12h4"/>',
   yildiz: '<path d="m12 3 2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.200l-5.6 3.1 1.2-6.300L3 9.600l6.3-.8z"/>',
   grup: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.800a3.5 3.5 0 0 1 0 6.400M18 14.500c2.2.8 3.5 2.7 3.5 5.5"/>',
+  profil: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.3-4 3.4-6 7.5-6s7.2 2 7.5 6"/>',
   yonet: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>',
   geri: '<path d="m15 5-7 7 7 7"/>',
+  ileri: '<path d="m9 5 7 7-7 7"/>',
 };
 export const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${paths[n]}</svg>`;
 
@@ -25,11 +29,11 @@ const scenes = [
   ([a, b, c]) => `<circle cx="100" cy="128" r="58" fill="${b}"/><path d="M0 150q25-18 50 0t50 0 50 0 50 0v150H0z" fill="${b}" opacity=".75"/><path d="M0 188q25-18 50 0t50 0 50 0 50 0v112H0z" fill="${c}"/><path d="M78 176h52l-10 18H88zM102 120v52h-26z" fill="#fff"/>`,
 ];
 export function poster(f, cls = '') {
-  if (/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(f.poster || '')) return `<div class="poster ${cls}"><img src="${f.poster}" alt="${esc(f.title)} afişi"></div>`;
+  if (/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(f.poster || '')) return `<div class="poster ${cls}" data-poster="${esc(f.id)}"><img src="${f.poster}" alt="${esc(f.title)} afişi"></div>`;
   let h = 7;
   for (const c of f.title) h = (h * 31 + c.codePointAt(0)) >>> 0;
   const t = tones[h % tones.length];
-  return `<div class="poster ${cls}" aria-hidden="true" style="background:${t[0]}"><svg viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice">${scenes[(h >>> 5) % scenes.length](t)}</svg><b lang="tr">${esc(f.title)}</b></div>`;
+  return `<div class="poster ${cls}" data-poster="${esc(f.id)}" aria-hidden="true" style="background:${t[0]}"><svg viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice">${scenes[(h >>> 5) % scenes.length](t)}</svg><b lang="tr">${esc(f.title)}</b></div>`;
 }
 
 // Telefondan seçilen afişi küçültür; böylece kayıtlar hafif kalır.
@@ -44,4 +48,14 @@ export async function shrink(file) {
     return c.toDataURL('image/jpeg', 0.8);
   } catch { throw Error('Bu görsel açılamadı, başka bir dosya dene.'); }
   finally { URL.revokeObjectURL(url); }
+}
+
+// İsimler hep küçük harf: İ -> i, I -> ı.
+export const cleanName = s => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr');
+// Üye çizimi <img> içinde açılır; böylece SVG içinde kod çalışamaz. Aynı çizim için tek adres üretilir.
+const arts = new Map();
+export function artUrl(svg) {
+  if (!svg) return '';
+  if (!arts.has(svg)) arts.set(svg, URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })));
+  return arts.get(svg);
 }

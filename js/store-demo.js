@@ -2,23 +2,28 @@
 // Kurallar (gizli puan, moderatör yetkisi) burada da uygulanır ki arayüz gerçeğe uygun denensin.
 // Gerçek güvenlik Supabase tarafında, sunucuda sağlanmalı.
 import { CONFIG } from './config.js';
+import { artUrl, cleanName } from './ui.js';
 
-const KEY = 'filmligunler-demo-v1';
+const KEY = 'filmligunler-demo-v2';
 const SESSION = 'filmligunler-demo-oturum';
 const DAY = 864e5;
 const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 // Büyük/küçük harf ve i/ı/İ/I farkını yok sayar (telefon klavyeleri karıştırabiliyor).
-const fold = s => s.trim().replace(/[ıİI]/g, 'i').toLocaleLowerCase('tr');
+const fold = s => cleanName(s).replace(/ı/g, 'i');
+const plain = s => fold(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '');   // ş yerine s yazanı da bul
 const same = (a, b) => fold(a) === fold(b);
 const newCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPRSTUVYZ23456789'[Math.floor(Math.random() * 28)]).join('');
+
+// Bilgisayardaki denemede gerçek üye listesi (ozel/, depoya girmez) varsa o kullanılır.
+let people = ['deniz aydın', 'ece şahin', 'mert kaya', 'zeynep arı', 'can yıldız', 'elif koç', 'burak tan', 'selin ışık', 'kerem usta', 'aslı güneş', 'onur çınar'].map(name => ({ name }));
+if (location.hostname === 'localhost') try { const r = await fetch('ozel/uyeler.json'); if (r.ok) people = await r.json(); } catch { /* yoksa örnek isimler */ }
 
 function seed() {
   const next = new Date();
   next.setHours(21, 0, 0, 0);
   next.setDate(next.getDate() + 3); // örnekler hep hafta ortasında başlasın
   const week = n => { const d = new Date(next); d.setDate(d.getDate() + n * 7); return d.toISOString(); };
-  const names = ['Deniz', 'Ece', 'Mert', 'Zeynep', 'Can', 'Elif', 'Burak', 'Selin', 'Kerem', 'Aslı', 'Onur'];
-  const members = names.map((name, i) => ({ id: 'u' + i, name, pin: '1234', isMod: i === 0, active: true }));
+  const members = people.map(({ name, art = '' }, i) => ({ id: 'u' + i, name, art, bg: '', isMod: i === 0, active: true }));
   const films = [
     ['f1', 'Selvi Boylum Al Yazmalım', 1977, 'Atıf Yılmaz', null, -4, ''],
     ['f2', 'Whiplash', 2014, 'Damien Chazelle', 106, -3, ''],
@@ -68,28 +73,28 @@ const user = () => me() || fail('Önce giriş yapmalısın.');
 const mod = () => (user().isMod ? me() : fail('Bunu yalnızca moderatör yapabilir.'));
 const fail = msg => { throw Error(msg); };
 const revealed = f => new Date(f.rateAt) <= new Date();
-const checkPin = pin => /^\d{4}$/.test(pin) || fail('PIN 4 rakam olmalı.');
+function freeName(name, self) {
+  name = cleanName(name);
+  if (!name || [...name].length > 25) fail('İsim 1 ile 25 karakter arasında olmalı.');
+  if (db.members.some(m => m.active && m !== self && same(m.name, name))) fail('Bu isim kullanılıyor, başka bir isim yaz.');
+  return name;
+}
 const film = fid => db.films.find(f => f.id === fid) || fail('Film bulunamadı.');
 const member = mid => db.members.find(m => m.id === mid) || fail('Üye bulunamadı.');
 
 export const store = {
   isDemo: true,
 
-  async login(name, pin) {
-    const m = db.members.find(m => m.active && same(m.name, name));
-    if (!m || m.pin !== pin) fail('İsim veya PIN yanlış.');
+  demoNames: () => { const a = db.members.filter(m => m.active); return [a.find(m => m.isMod).name, a.find(m => !m.isMod).name]; },
+  async login(code, name) {
+    if (!same(code, db.inviteCode)) throw Object.assign(Error('Davet kodu geçersiz. Gruptaki son davet linkine dokun.'), { badCode: true });
+    const on = db.members.filter(m => m.active), near = on.filter(m => plain(m.name) === plain(name));
+    const m = on.find(m => same(m.name, name)) || (near.length === 1 && near[0]) || fail('Bu isimde bir üye yok. Adını ve soyadını yaz.');
     localStorage.setItem(SESSION, m.id);
   },
-  async join(code, name, pin) {
-    if (!same(code, db.inviteCode)) fail('Davet kodu yanlış.');
-    name = name.trim();
-    if (!name) fail('İsmini yaz.');
-    checkPin(pin);
-    if (db.members.some(m => m.active && same(m.name, name))) fail('Bu isim kullanılıyor. Soyadının baş harfini ekleyebilirsin.');
-    const m = { id: id(), name, pin, isMod: false, active: true };
-    db.members.push(m); save();
-    localStorage.setItem(SESSION, m.id);
-  },
+  async setBg(bg) { if (!/^#[0-9a-f]{6}$/.test(bg)) fail('Bir renk seç.'); user().bg = bg; save(); },
+  async rename(name) { const u = user(); u.name = freeName(name, u); save(); },
+  async addMember(name) { mod(); db.members.push({ id: id(), name: freeName(name), art: '', bg: '', isMod: false, active: true }); save(); },
   async logout() { localStorage.removeItem(SESSION); },
 
   // Ekranların ihtiyaç duyduğu her şey. Giriş yoksa null.
@@ -103,9 +108,9 @@ export const store = {
     const rated = {};
     for (const r of db.ratings) (rated[r.filmId] ||= []).push(r.memberId);
     return structuredClone({
-      me: { id: u.id, name: u.name, isMod: u.isMod },
+      me: { id: u.id, name: u.name, isMod: u.isMod, bg: u.bg },
       inviteCode: u.isMod ? db.inviteCode : null,
-      members: db.members.map(({ pin, ...m }) => m),
+      members: db.members.map(({ art, ...m }) => ({ ...m, img: artUrl(art) })),
       films: visible,
       ratings: db.ratings.filter(r => open.has(r.filmId) || r.memberId === u.id),
       rated, stars: db.stars, news: db.news,
@@ -124,7 +129,7 @@ export const store = {
     save();
   },
 
-  async saveFilm(data) {
+  async saveFilm(data, isOld) {
     mod();
     const title = data.title.trim();
     if (!title) fail('Film adını yaz.');
@@ -132,12 +137,27 @@ export const store = {
     if (isNaN(when)) fail('Puanlama zamanını seç.');
     const old = data.id && film(data.id);
     const rateAt = when.toISOString();
-    if (old && revealed(old) && rateAt !== old.rateAt) fail('Sonuçları açılmış filmin zamanı değiştirilemez.');
-    if (!(old && revealed(old)) && when <= new Date()) fail('Puanlama zamanı ileri bir tarih olmalı.');
-    const f = { title, director: data.director.trim(), year: data.year || null, minutes: data.minutes || null, note: data.note.trim(), genre: data.genre.trim(), overview: data.overview.trim(), imdbId: data.imdbId, imdbRating: data.imdbRating || null, poster: data.poster || '', rateAt };
+    if (!isOld && old && revealed(old) && rateAt !== old.rateAt) fail('Sonuçları açılmış filmin zamanı değiştirilemez.');
+    if (!isOld && !(old && revealed(old)) && when <= new Date()) fail('Puanlama zamanı ileri bir tarih olmalı.');
+    const f = { title, director: data.director.trim(), year: data.year || null, minutes: data.minutes || null, note: data.note.trim(), genre: data.genre.trim(), overview: data.overview.trim(), imdbId: data.imdbId, imdbRating: data.imdbRating || null, poster: data.poster || '', rateAt, old: isOld || !!(old && old.old) };
     const before = structuredClone(db.films);
-    if (old) Object.assign(old, f); else db.films.push({ id: id(), ...f });
+    const fid = old ? old.id : id();
+    if (old) Object.assign(old, f); else db.films.push({ id: fid, ...f });
     try { save(); } catch (e) { db.films = before; throw e; }
+    return fid;
+  },
+  async saveOldFilm(data) {
+    mod();
+    if (new Date(data.rateAt) > new Date()) fail('İzlenme tarihi ileri bir gün olamaz.');
+    if (data.id && !film(data.id).old) fail('Bu filmin puanları uygulamada verildi, buradan değiştirilemez.');
+    if (Object.values(data.ratings).some(s => s != null && !(s >= CONFIG.scoreMin && s <= CONFIG.scoreMax))) fail('Puanlar 1 ile 10 arasında olmalı.');
+    const fid = await this.saveFilm(data, true);
+    for (const [memberId, score] of Object.entries(data.ratings)) {
+      const r = db.ratings.find(r => r.filmId === fid && r.memberId === memberId);
+      if (score == null) db.ratings = db.ratings.filter(x => x !== r);
+      else if (r) r.score = score; else db.ratings.push({ filmId: fid, memberId, score, comment: '' });
+    }
+    save();
   },
   async deleteFilm(fid) {
     mod();
@@ -164,12 +184,6 @@ export const store = {
     const u = mod();
     if (mid === u.id) fail('Önce moderatörlüğü başka birine devret.');
     member(mid).active = false; save();
-  },
-  async resetPin(mid, pin) { mod(); checkPin(pin); member(mid).pin = pin; save(); },
-  async changePin(oldPin, pin) {
-    const u = user();
-    if (u.pin !== oldPin) fail('Şimdiki PIN yanlış.');
-    checkPin(pin); u.pin = pin; save();
   },
   async makeMod(mid) {
     const u = mod(), m = member(mid);

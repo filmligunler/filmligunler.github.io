@@ -1,6 +1,6 @@
 -- Filmligünler veritabanı kurulumu.
 -- Supabase > SQL Editor'a tamamını yapıştırıp Run de. Tekrar çalıştırmak verileri silmez.
--- En sonda çıkan KURULUM KODU ile uygulamaya ilk giren kişi moderatör olur.
+-- Üyeler, moderatör ve çizimler ayrı bir dosyadan yüklenir (bilgisayarda: ozel/uyeler.sql); isimler herkese açık depoya konmaz.
 --
 -- Tablolar "fg" şemasında durur ve dışarıya kapalıdır. Uygulama yalnızca aşağıdaki
 -- public.fg_* fonksiyonlarını çağırabilir; bütün kurallar onların içinde uygulanır.
@@ -14,17 +14,13 @@ revoke all on schema fg from public, anon, authenticated;
 
 create table if not exists fg.settings (
   one boolean primary key default true check (one),
-  invite_code text not null,
-  setup_code text
+  invite_code text not null
 );
 create table if not exists fg.members (
   id uuid primary key default gen_random_uuid(),
-  name text not null check (char_length(name) between 1 and 30),
-  pin_hash text not null,
+  name text not null,
   is_mod boolean not null default false,
   active boolean not null default true,
-  fails int not null default 0,
-  locked_until timestamptz,
   joined_at timestamptz not null default now()
 );
 create table if not exists fg.sessions (
@@ -48,6 +44,14 @@ alter table fg.films add column if not exists genre text not null default '' che
 alter table fg.films add column if not exists overview text not null default '' check (char_length(overview) <= 2000);
 alter table fg.films add column if not exists imdb_id text not null default '' check (imdb_id ~ '^(tt[0-9]{5,12})?$');
 alter table fg.films add column if not exists imdb_rating numeric(3,1) check (imdb_rating between 1 and 10);
+-- old: uygulamadan önce izlenmiş film; puanlarını moderatör girer ve düzeltir.
+alter table fg.films add column if not exists old boolean not null default false;
+-- Giriş yalnızca isimle: eski PIN alanları kalkar. slug: hazır profilin değişmeyen anahtarı.
+alter table fg.settings drop column if exists setup_code;
+alter table fg.members drop column if exists pin_hash, drop column if exists fails, drop column if exists locked_until;
+alter table fg.members add column if not exists slug text unique;
+alter table fg.members add column if not exists art text not null default '' check (char_length(art) <= 100000);
+alter table fg.members add column if not exists bg text not null default '' check (bg ~ '^(#[0-9a-f]{6})?$');
 create table if not exists fg.ratings (
   film_id uuid not null references fg.films on delete cascade,
   member_id uuid not null references fg.members on delete cascade,
@@ -80,6 +84,22 @@ alter table fg.news enable row level security;
 create or replace function fg.fold(t text) returns text language sql immutable set search_path = '' as
 $$ select lower(translate(trim(t), 'ıİIĞÜŞÖÇ', 'iiiğüşöç')) $$;
 
+-- İsimler hep küçük harf durur (İ -> i, I -> ı), fazla boşluklar silinir.
+create or replace function fg.clean_name(t text) returns text language sql immutable set search_path = '' as
+$$ select lower(translate(trim(regexp_replace(normalize(coalesce(t, ''), NFC), '\s+', ' ', 'g')), 'IİĞÜŞÖÇ', 'ıiğüşöç')) $$;
+-- Girişte ş yerine s yazanı da bulabilmek için.
+create or replace function fg.plain(t text) returns text language sql immutable set search_path = '' as
+$$ select translate(fg.fold(fg.clean_name(t)), 'ğüşöçâîû', 'gusocaiu') $$;
+create or replace function fg.valid_name(t text) returns text language plpgsql immutable set search_path = '' as $$
+begin
+  t := fg.clean_name(t);
+  if char_length(t) not between 1 and 25 then raise exception 'İsim 1 ile 25 karakter arasında olmalı.'; end if;
+  return t;
+end $$;
+update fg.members set name = fg.clean_name(name) where name <> fg.clean_name(name);
+alter table fg.members drop constraint if exists members_name_check;
+alter table fg.members add constraint members_name_check check (char_length(name) between 1 and 25);
+
 create unique index if not exists members_name on fg.members (fg.fold(name)) where active;
 create unique index if not exists members_one_mod on fg.members (is_mod) where is_mod;
 
@@ -89,12 +109,6 @@ $$ select string_agg(substr('ABCDEFGHJKMNPRSTUVYZ23456789', 1 + get_byte(extensi
 
 create or replace function fg.hash(t text) returns text language sql immutable set search_path = '' as
 $$ select encode(extensions.digest(coalesce(t, ''), 'sha256'), 'hex') $$;
-
-create or replace function fg.new_pin(p text) returns text language plpgsql volatile set search_path = '' as $$
-begin
-  if p is null or p !~ '^[0-9]{4}$' then raise exception 'PIN 4 rakam olmalı.'; end if;
-  return extensions.crypt(p, extensions.gen_salt('bf', 8));
-end $$;
 
 create or replace function fg.me(p_token text) returns fg.members language plpgsql stable set search_path = '' as $$
 declare m fg.members;
@@ -120,57 +134,33 @@ begin
   return t;
 end $$;
 
--- Doğruysa null, değilse hata metni döner. 5 yanlıştan sonra bekleme süresi her seferinde ikiye katlanır.
--- Hata "raise" edilmez; edilseydi yanlış deneme sayacı da geri alınırdı.
-create or replace function fg.pin_error(p_member uuid, p_pin text) returns text language plpgsql volatile set search_path = '' as $$
-declare m fg.members;
-begin
-  select * into m from fg.members where id = p_member for update;
-  if m.locked_until > now() then
-    return 'Çok fazla yanlış deneme yapıldı. ' || ceil(extract(epoch from m.locked_until - now()) / 60)::int || ' dakika sonra tekrar dene.';
-  end if;
-  if m.pin_hash = extensions.crypt(coalesce(p_pin, ''), m.pin_hash) then
-    update fg.members set fails = 0, locked_until = null where id = m.id;
-    return null;
-  end if;
-  update fg.members set fails = m.fails + 1,
-    locked_until = case when m.fails + 1 >= 5 then now() + interval '15 minutes' * power(2, least(m.fails + 1 - 5, 6)) end
-   where id = m.id;
-  return 'İsim veya PIN yanlış.';
-end $$;
-
 create or replace function fg.current_film() returns uuid language sql stable set search_path = '' as
 $$ select id from fg.films where rate_at > now() order by rate_at, id limit 1 $$;
 
 /* ---------- uygulamanın çağırdığı fonksiyonlar ---------- */
 
-create or replace function public.fg_login(p_name text, p_pin text) returns jsonb
-language plpgsql volatile security definer set search_path = '' as $$
-declare v uuid; e text;
-begin
-  select id into v from fg.members where active and fg.fold(name) = fg.fold(p_name);
-  if v is null then return jsonb_build_object('error', 'İsim veya PIN yanlış.'); end if;
-  e := fg.pin_error(v, p_pin);
-  if e is not null then return jsonb_build_object('error', e); end if;
-  return jsonb_build_object('token', fg.start_session(v));
-end $$;
+-- eski sürüm (PIN'li giriş)
+drop function if exists public.fg_login(text, text);
+drop function if exists public.fg_join(text, text, text);
+drop function if exists public.fg_reset_pin(text, uuid, text);
+drop function if exists public.fg_change_pin(text, text, text);
+drop function if exists fg.pin_error(uuid, text);
+drop function if exists fg.new_pin(text);
 
-create or replace function public.fg_join(p_code text, p_name text, p_pin text) returns jsonb
+-- Kod davet linkinin içinden gelir. badCode: uygulama kod kutusunu açsın.
+create or replace function public.fg_login(p_code text, p_name text) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
-declare s fg.settings; v uuid; first boolean;
+declare v uuid; ids uuid[];
 begin
-  select * into s from fg.settings for update;
-  p_code := coalesce(p_code, '');
-  first := s.setup_code is not null and fg.fold(p_code) = fg.fold(s.setup_code);
-  if not first and fg.fold(p_code) <> fg.fold(s.invite_code) then raise exception 'Davet kodu yanlış.'; end if;
-  p_name := trim(coalesce(p_name, ''));
-  if char_length(p_name) not between 1 and 30 then raise exception 'İsmini yaz (en fazla 30 harf).'; end if;
-  begin
-    insert into fg.members (name, pin_hash, is_mod) values (p_name, fg.new_pin(p_pin), first) returning id into v;
-  exception when unique_violation then
-    raise exception 'Bu isim kullanılıyor. Soyadının baş harfini ekleyebilirsin.';
-  end;
-  if first then update fg.settings set setup_code = null where one; end if;
+  if fg.fold(coalesce(p_code, '')) <> (select fg.fold(invite_code) from fg.settings) then
+    return jsonb_build_object('error', 'Davet kodu geçersiz. Gruptaki son davet linkine dokun.', 'badCode', true);
+  end if;
+  select id into v from fg.members where active and fg.fold(name) = fg.fold(fg.clean_name(p_name));
+  if v is null then
+    select array_agg(id) into ids from fg.members where active and fg.plain(name) = fg.plain(p_name);
+    if cardinality(ids) = 1 then v := ids[1]; end if;
+  end if;
+  if v is null then return jsonb_build_object('error', 'Bu isimde bir üye yok. Adını ve soyadını yaz.'); end if;
   return jsonb_build_object('token', fg.start_session(v));
 end $$;
 
@@ -186,10 +176,10 @@ begin
   begin u := fg.me(p_token); exception when raise_exception then return null; end;
   return jsonb_build_object(
     'now', now(),
-    'me', jsonb_build_object('id', u.id, 'name', u.name, 'isMod', u.is_mod),
+    'me', jsonb_build_object('id', u.id, 'name', u.name, 'isMod', u.is_mod, 'bg', u.bg),
     'inviteCode', case when u.is_mod then (select invite_code from fg.settings) end,
-    'members', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'isMod', is_mod, 'active', active) order by joined_at, id), '[]') from fg.members),
-    'films', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'director', director, 'year', year, 'minutes', minutes, 'note', note, 'posterRev', poster_rev, 'genre', genre, 'overview', overview, 'imdbId', imdb_id, 'imdbRating', imdb_rating, 'rateAt', rate_at) order by rate_at, id), '[]')
+    'members', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'isMod', is_mod, 'active', active, 'bg', bg, 'artRev', case when art = '' then '' else left(fg.hash(art), 12) end) order by joined_at, id), '[]') from fg.members),
+    'films', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'director', director, 'year', year, 'minutes', minutes, 'note', note, 'posterRev', poster_rev, 'genre', genre, 'overview', overview, 'imdbId', imdb_id, 'imdbRating', imdb_rating, 'rateAt', rate_at, 'old', old) order by rate_at, id), '[]')
                 from fg.films where u.is_mod or rate_at <= now() or id = cur),
     'ratings', (select coalesce(jsonb_agg(jsonb_build_object('filmId', r.film_id, 'memberId', r.member_id, 'score', r.score, 'comment', r.comment) order by r.film_id, r.member_id), '[]')
                   from fg.ratings r join fg.films f on f.id = r.film_id where f.rate_at <= now() or r.member_id = u.id),
@@ -206,6 +196,39 @@ language plpgsql stable security definer set search_path = '' as $$
 declare u fg.members := fg.me(p_token);
 begin
   return (select poster from fg.films where id = p_film and (u.is_mod or rate_at <= now() or id = fg.current_film()));
+end $$;
+
+-- Üye çizimi (SVG); afişler gibi bir kez indirilip saklanır.
+create or replace function public.fg_art(p_token text, p_member uuid) returns text
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform fg.me(p_token);
+  return (select art from fg.members where id = p_member);
+end $$;
+
+create or replace function public.fg_set_bg(p_token text, p_bg text) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare u fg.members := fg.me(p_token);
+begin
+  if p_bg is null or p_bg !~ '^#[0-9a-f]{6}$' then raise exception 'Bir renk seç.'; end if;
+  update fg.members set bg = p_bg where id = u.id;
+end $$;
+
+-- İsim aynı zamanda giriş bilgisidir; puanlar ve yıldızlar kimliğe (id) bağlı olduğu için etkilenmez.
+create or replace function public.fg_rename(p_token text, p_name text) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare u fg.members := fg.me(p_token);
+begin
+  update fg.members set name = fg.valid_name(p_name) where id = u.id;
+exception when unique_violation then raise exception 'Bu isim kullanılıyor, başka bir isim yaz.';
+end $$;
+
+create or replace function public.fg_add_member(p_token text, p_name text) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform fg.moderator(p_token);
+  insert into fg.members (name) values (fg.valid_name(p_name));
+exception when unique_violation then raise exception 'Bu isimde bir üye zaten var.';
 end $$;
 
 create or replace function public.fg_save_rating(p_token text, p_film uuid, p_score numeric, p_comment text) returns void
@@ -256,6 +279,36 @@ begin
   end if;
 end $$;
 
+-- Eski film: tarihi geçmiştedir, üyelerin puanlarını moderatör girer. Yalnızca "old" filmlerde çalışır;
+-- uygulamada oylanan filmlerin puanlarına moderatör dokunamaz.
+-- p_ratings: {"üye id": puan ya da null}; null o puanı siler, listede olmayan üyeye dokunulmaz, yorumlar korunur.
+create or replace function public.fg_save_old_film(p_token text, p_id uuid, p_title text, p_director text, p_year int, p_minutes int, p_note text, p_poster text, p_rate_at timestamptz,
+  p_genre text, p_overview text, p_imdb_id text, p_imdb_rating numeric, p_ratings jsonb) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare u fg.members := fg.moderator(p_token); r record; s numeric;
+begin
+  if p_rate_at is null then raise exception 'İzlenme tarihini seç.'; end if;
+  if p_rate_at > now() then raise exception 'İzlenme tarihi ileri bir gün olamaz.'; end if;
+  if trim(coalesce(p_title, '')) = '' then raise exception 'Film adını yaz.'; end if;
+  if p_id is null then
+    insert into fg.films (title, rate_at, old) values (trim(p_title), p_rate_at, true) returning id into p_id;
+  else
+    update fg.films set rate_at = p_rate_at where id = p_id and old;
+    if not found then raise exception 'Bu filmin puanları uygulamada verildi, buradan değiştirilemez.'; end if;
+  end if;
+  perform public.fg_save_film(p_token, p_id, p_title, p_director, p_year, p_minutes, p_note, p_poster, p_rate_at, p_genre, p_overview, p_imdb_id, p_imdb_rating);
+  for r in select key, value from jsonb_each_text(coalesce(p_ratings, '{}')) loop
+    if r.value is null then
+      delete from fg.ratings where film_id = p_id and member_id = r.key::uuid;
+    else
+      s := r.value::numeric;
+      if s not between 1 and 10 or s <> round(s, 1) then raise exception 'Puanlar 1 ile 10 arasında olmalı.'; end if;
+      insert into fg.ratings (film_id, member_id, score) values (p_id, r.key::uuid, s)
+        on conflict (film_id, member_id) do update set score = excluded.score;
+    end if;
+  end loop;
+end $$;
+
 create or replace function public.fg_delete_film(p_token text, p_id uuid) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 begin perform fg.moderator(p_token); delete from fg.films where id = p_id; end $$;
@@ -294,27 +347,6 @@ begin
   delete from fg.sessions where member_id = p_member;
 end $$;
 
--- Moderatör sıfırlarsa üyenin açık oturumları da kapanır.
-create or replace function public.fg_reset_pin(p_token text, p_member uuid, p_pin text) returns void
-language plpgsql volatile security definer set search_path = '' as $$
-begin
-  perform fg.moderator(p_token);
-  update fg.members set pin_hash = fg.new_pin(p_pin), fails = 0, locked_until = null where id = p_member and active;
-  if not found then raise exception 'Üye bulunamadı.'; end if;
-  delete from fg.sessions where member_id = p_member and token_hash <> fg.hash(p_token);
-end $$;
-
-create or replace function public.fg_change_pin(p_token text, p_old text, p_pin text) returns jsonb
-language plpgsql volatile security definer set search_path = '' as $$
-declare u fg.members := fg.me(p_token); h text := fg.new_pin(p_pin); e text;
-begin
-  e := fg.pin_error(u.id, p_old);
-  if e is not null then return jsonb_build_object('error', replace(e, 'İsim veya PIN', 'Şimdiki PIN')); end if;
-  update fg.members set pin_hash = h where id = u.id;
-  delete from fg.sessions where member_id = u.id and token_hash <> fg.hash(p_token);
-  return '{}';
-end $$;
-
 create or replace function public.fg_make_mod(p_token text, p_member uuid) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 declare u fg.members := fg.moderator(p_token);
@@ -340,8 +372,8 @@ begin
   end loop;
 end $$;
 
-insert into fg.settings (invite_code, setup_code) values (fg.code(6), fg.code(10)) on conflict do nothing;
+insert into fg.settings (invite_code) values (fg.code(6)) on conflict do nothing;
 notify pgrst, 'reload schema';
 commit;
 
-select coalesce(setup_code, 'Kurulum tamamlanmış, moderatör zaten var') as "KURULUM KODU" from fg.settings;
+select 'Tamam. Sırada ozel/uyeler.sql var.' as "KURULUM" from fg.settings;

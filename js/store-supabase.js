@@ -1,10 +1,11 @@
 // Ortak veri: Supabase'deki fg_* fonksiyonlarını çağırır (bkz. supabase/kurulum.sql).
 import { CONFIG } from './config.js';
+import { artUrl } from './ui.js';
 
 const SESSION = 'filmligunler-oturum';
-const POSTERS = 'filmligunafis-1';
+const FILES = 'filmligunafis-1';
 const token = () => localStorage.getItem(SESSION);
-const posters = new Map();   // "filmId/sürüm" -> görsel
+const files = new Map();     // "filmId/sürüm" ya da "uye/üyeId/sürüm" -> görsel
 
 async function rpc(fn, args = {}) {
   let res;
@@ -16,7 +17,7 @@ async function rpc(fn, args = {}) {
     });
   } catch { throw Error('Bağlantı kurulamadı. İnternetini kontrol edip tekrar dene.'); }
   const data = await res.json().catch(() => null);
-  if (res.ok) { if (data?.error) throw Error(data.error); return data; }
+  if (res.ok) { if (data?.error) throw Object.assign(Error(data.error), { badCode: data.badCode }); return data; }
   if (data?.code === 'P0001') throw Error(data.message);          // bizim yazdığımız, okunur hata
   if (data?.code === 'PGRST202') throw Error('Veritabanı henüz kurulmamış.');
   console.error(fn, res.status, data);
@@ -25,18 +26,21 @@ async function rpc(fn, args = {}) {
 const call = (fn, args) => rpc(fn, { p_token: token(), ...args });
 const enter = r => localStorage.setItem(SESSION, r.token);
 
-async function posterOf(f) {
-  if (!f.posterRev) return '';
-  const key = `${f.id}/${f.posterRev}`, url = `${location.origin}/afis/${key}`;
-  if (posters.has(key)) return posters.get(key);
+// Afiş ve çizimler bir kez indirilir; sürümü değişene kadar cihazda saklanan kopya kullanılır.
+// get verilmezse yalnızca cihazdaki kopyaya bakar.
+async function fileOf(key, get) {
+  if (files.has(key)) return files.get(key);
   try {
-    const cache = await globalThis.caches?.open(POSTERS), hit = await cache?.match(url);
-    const img = hit ? await hit.text() : await call('poster', { p_film: f.id });
+    const url = `${location.origin}/afis/${key}`, cache = await globalThis.caches?.open(FILES), hit = await cache?.match(url);
+    if (!hit && !get) return '';
+    const img = hit ? await hit.text() : await get();
     if (!hit && img) await cache?.put(url, new Response(img));
-    posters.set(key, img || '');
+    files.set(key, img || '');
     return img || '';
-  } catch { return ''; }     // afiş gelmezse çizim afiş görünür
+  } catch { return ''; }     // gelmezse çizim afiş ya da baş harf görünür
 }
+const posterOf = (f, wait = true) => f.posterRev ? fileOf(`${f.id}/${f.posterRev}`, wait && (() => call('poster', { p_film: f.id }))) : '';
+const artOf = m => m.artRev ? fileOf(`uye/${m.id}/${m.artRev}`, () => call('art', { p_member: m.id })) : '';
 
 async function filmInfo(body) {
   let res;
@@ -54,41 +58,55 @@ async function filmInfo(body) {
   throw Error(data?.error || 'Film bilgisi alınamadı.');
 }
 
+function filmArgs(d) {
+  const when = new Date(d.rateAt);
+  if (isNaN(when)) throw Error('Zamanı seç.');
+  const same = d.id && d.poster && [...files].some(([k, v]) => k.startsWith(d.id + '/') && v === d.poster);
+  return { p_id: d.id || null, p_title: d.title, p_director: d.director, p_year: d.year || null, p_minutes: d.minutes || null, p_note: d.note, p_poster: same || d.poster == null ? null : d.poster, p_rate_at: when.toISOString(),
+    p_genre: d.genre, p_overview: d.overview, p_imdb_id: d.imdbId, p_imdb_rating: d.imdbRating || null };
+}
+
+// Arşiv kalabalık olabilir: ekran açılırken yalnızca son filmlerin afişi beklenir, kalanı arkada iner.
+let filling = false;
+async function fillPosters(films) {
+  if (filling || !films.length) return;
+  filling = true;
+  const queue = films.reverse();
+  await Promise.all([1, 2, 3].map(async () => { for (let f; (f = queue.shift());) { f.poster = await posterOf(f); if (f.poster) store.onPoster?.(f); } }));
+  filling = false;
+}
+
 export const store = {
   isDemo: false,
   searchFilms: q => filmInfo({ q }),
   filmDetails: id => filmInfo({ id }),
-  async login(name, pin) { enter(await rpc('login', { p_name: name, p_pin: pin })); },
-  async join(code, name, pin) { enter(await rpc('join', { p_code: code, p_name: name, p_pin: pin })); },
+  async login(code, name) { enter(await rpc('login', { p_code: code, p_name: name })); },
   async logout() {
     try { await call('logout'); } catch { /* bağlantı yoksa da bu cihazdan çık */ }
-    localStorage.removeItem(SESSION); posters.clear();
-    await globalThis.caches?.delete(POSTERS);
+    localStorage.removeItem(SESSION); files.clear();
+    await globalThis.caches?.delete(FILES);
   },
   async load() {
     if (!token()) return null;
     const s = await call('load');
     if (!s) { localStorage.removeItem(SESSION); return null; }
     s.skew = new Date(s.now) - Date.now();
-    await Promise.all(s.films.map(async f => { f.poster = await posterOf(f); }));
+    await Promise.all([...s.films.map(async (f, i) => { f.poster = await posterOf(f, i >= s.films.length - 5); }), ...s.members.map(async m => { m.img = artUrl(await artOf(m)); })]);
+    fillPosters(s.films.filter(f => f.posterRev && !f.poster));
     return s;
   },
   saveRating: (id, score, comment) => call('save_rating', { p_film: id, p_score: score, p_comment: comment }),
-  async saveFilm(d) {
-    const when = new Date(d.rateAt);
-    if (isNaN(when)) throw Error('Puanlama zamanını seç.');
-    const same = d.id && d.poster && [...posters].some(([k, v]) => k.startsWith(d.id + '/') && v === d.poster);
-    await call('save_film', { p_id: d.id || null, p_title: d.title, p_director: d.director, p_year: d.year || null, p_minutes: d.minutes || null, p_note: d.note, p_poster: same || d.poster == null ? null : d.poster, p_rate_at: when.toISOString(),
-      p_genre: d.genre, p_overview: d.overview, p_imdb_id: d.imdbId, p_imdb_rating: d.imdbRating || null });
-  },
+  saveFilm: d => call('save_film', filmArgs(d)),
+  saveOldFilm: d => call('save_old_film', { ...filmArgs(d), p_ratings: d.ratings }),
   deleteFilm: id => call('delete_film', { p_id: id }),
   addStar: (id, reason) => call('add_star', { p_member: id, p_reason: reason }),
   deleteStar: id => call('delete_star', { p_id: id }),
   addNews: text => call('add_news', { p_text: text }),
   deleteNews: id => call('delete_news', { p_id: id }),
   removeMember: id => call('remove_member', { p_member: id }),
-  resetPin: (id, pin) => call('reset_pin', { p_member: id, p_pin: pin }),
-  changePin: (old, pin) => call('change_pin', { p_old: old, p_pin: pin }),
+  setBg: bg => call('set_bg', { p_bg: bg }),
+  rename: name => call('rename', { p_name: name }),
+  addMember: name => call('add_member', { p_name: name }),
   makeMod: id => call('make_mod', { p_member: id }),
   renewCode: () => call('renew_code'),
 };

@@ -1,14 +1,13 @@
 import { CONFIG } from './config.js';
 import { store } from './store.js';
-import { esc, num, avg, day, when, localInput, icon, poster, shrink } from './ui.js';
+import { esc, num, avg, day, clock, when, localInput, icon, poster, shrink, cleanName } from './ui.js';
 
 const $ = s => document.querySelector(s);
 const app = $('#app'), sheet = $('#sheet');
 let S = null;               // ekrandaki veri
-let period = 'all';         // yıldız tablosu dönemi
-let authMode = 'login';
 let installEvent = null;
 let draft = null;           // kaydedilmemiş puan: { filmId, score, comment }
+let bgPick = '';            // karşılama ekranında ya da pencerede seçilen renk, kaydedilene kadar
 let revealAt = null;        // sonuçların açılacağı an; gelince ekran yenilenir
 
 /* ---------- veri yardımcıları ---------- */
@@ -22,20 +21,60 @@ const mean = f => { const r = ratingsOf(f); return r.length ? r.reduce((t, x) =>
 const missing = f => active().filter(m => !(S.rated[f.id] || []).includes(m.id));
 const meta = f => [f.director, f.year, f.minutes && `${f.minutes} dk`].filter(Boolean).map(esc).join(', ');
 const imdb = f => f.imdbRating && (CONFIG.imdbBeforeResults || open(f)) ? `IMDb ${avg(f.imdbRating)}` : '';
-const extra = f => [f.genre && esc(f.genre), imdb(f) && (/^tt\d+$/.test(f.imdbId) ? `<a href="https://www.imdb.com/title/${f.imdbId}/" target="_blank" rel="noopener">${imdb(f)}</a>` : imdb(f))].filter(Boolean).map(x => `<p>${x}</p>`).join('');
 const plot = f => f.overview ? `<details><summary>Konusu</summary><p>${esc(f.overview)}</p></details>` : '';
 const past = () => S.films.filter(open).reverse();
 const current = () => S.films.find(f => !open(f));
 const appUrl = () => location.origin + location.pathname;
+const standalone = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+/* ---------- davet kodu: linkin içinden gelir, kimse elle yazmaz ---------- */
+const INVITE = store.isDemo ? 'filmligunler-demo-davet' : 'filmligunler-davet';
+const invite = () => localStorage.getItem(INVITE) || (store.isDemo ? 'FILM24' : '');
+let askCode = false;        // kod yoksa ya da eskimişse kutu görünür
+function readInvite() {
+  const q = new URLSearchParams(location.search), code = q.get('davet');
+  if (code) localStorage.setItem(INVITE, code);
+  askCode = !invite();
+  // iPhone'da ana ekrana eklenen uygulama ayrı bir depoda açılır. Kod adreste kalırsa ikon da kodla açılır;
+  // manifest dururken ikon hep sade adresi açtığı için kaldırılır.
+  if (ios && !standalone) {
+    $('link[rel=manifest]')?.remove();
+    if (!code && invite()) { q.set('davet', invite()); history.replaceState(null, '', '?' + q + location.hash); }
+  }
+}
 
 /* ---------- parçalar ---------- */
 const btn = (act, label, cls = '', data = '') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const empty = (title, text) => `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
+const head = (title, extra = '') => `<div class="awn" aria-hidden="true"></div><header>${extra}<h1>${title}</h1></header>`;
+const back = `<a class="back" href="#arsiv">${icon('geri')}Arşiv</a>`;
+const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
+const ticket = (up, dn, cls = '') => `<div class="tk ${cls}"><div class="up">${up}</div><div class="cut"></div><div class="dn">${dn}</div></div>`;
+const pct = v => v / CONFIG.scoreMax * 100;
+const ring = v => `<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="86"/><circle class="v" cx="100" cy="100" r="86" pathLength="100" stroke-dasharray="${v == null ? 0 : pct(v)} 100" transform="rotate(-90 100 100)"/></svg>`;
+const profileLink = id => S.members.some(m => m.id === id) ? `<a href="#profil/${esc(id)}">${esc(name(id))}</a>` : esc(name(id));
+const person = (id, sub, right) => `<li>${avatar(S.members.find(m => m.id === id))}<div><strong>${profileLink(id)}</strong>${sub ? `<p>${esc(sub)}</p>` : ''}</div><b>${right}</b></li>`;
+
+function facts(f) {
+  const rate = imdb(f);
+  return `<div><h2>${esc(f.title)}</h2>${[f.director && esc(f.director), [f.year, f.minutes && `${f.minutes} dk`].filter(Boolean).join(', '), f.genre && esc(f.genre),
+    rate && (/^tt\d+$/.test(f.imdbId) ? `<a href="https://www.imdb.com/title/${f.imdbId}/" target="_blank" rel="noopener">${rate}</a>` : rate)].filter(Boolean).map(x => `<p>${x}</p>`).join('')}</div>`;
+}
 
 function countdown(f) {
-  const ms = Math.max(0, new Date(f.rateAt) - now()), m = Math.ceil(ms / 6e4);
-  const parts = [[Math.floor(m / 1440), 'gün'], [Math.floor(m / 60) % 24, 'saat'], [m % 60, 'dakika']];
-  return parts.map(([n, l]) => `<span><b>${n}</b> ${l}</span>`).join('');
+  const m = Math.ceil(Math.max(0, new Date(f.rateAt) - now()) / 6e4), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24;
+  return d ? `${d} gün ${h} saat` : h ? `${h} saat ${m % 60} dk` : `${m} dakika`;
+}
+
+const filmTicket = f => ticket(`<div class="arch">${poster(f, 'hero')}</div>${facts(f)}`,
+  `<p><small>Sonuçlar</small>${day(f.rateAt)}, ${clock(f.rateAt)}</p><p><small>Kalan</small><span id="count">${countdown(f)}</span></p>`);
+
+function results(f) {
+  const rs = ratingsOf(f).sort((a, b) => b.score - a.score), m = mean(f);
+  return ticket(`<div class="dial">${ring(m)}<div><b>${m == null ? '–' : avg(m)}</b><small>grubun puanı</small></div></div>${facts(f)}`,
+    `<p><small>Tarih</small>${day(f.rateAt)}</p><p><small>Puan veren</small>${rs.length} kişi</p>`) +
+    (rs.length ? `<ul class="ls">${rs.map(r => person(r.memberId, r.comment, num(r.score))).join('')}</ul>` : empty('Bu filme puan verilmedi', 'İlk puanı sen verebilirsin.'));
 }
 
 function ratingForm(f) {
@@ -45,42 +84,35 @@ function ratingForm(f) {
   const mid = (CONFIG.scoreMin + CONFIG.scoreMax) / 2;
   const start = CONFIG.scoreMin + Math.round((mid - CONFIG.scoreMin) / CONFIG.scoreStep) * CONFIG.scoreStep;
   return `<form class="rate" data-form="rating" data-film="${f.id}">
-    <div class="rate-top"><h2>${old ? 'Puanın kayıtlı' : 'Puanın'}</h2><output id="score-out" for="score">${d.score == null ? '–' : num(d.score)}</output></div>
-    <div class="slide">${btn('nudge', '−', '', `data-id="-1" aria-label="Puanı ${num(CONFIG.scoreStep)} azalt"`)}<input id="score" name="score" type="range" min="${CONFIG.scoreMin}" max="${CONFIG.scoreMax}" step="${CONFIG.scoreStep}" value="${d.score ?? start}" data-set="${d.score == null ? '' : 1}" aria-label="Puan">${btn('nudge', '+', '', `data-id="1" aria-label="Puanı ${num(CONFIG.scoreStep)} artır"`)}</div>
-    <div class="ends"><span>${CONFIG.scoreMin}</span><span>${CONFIG.scoreMax}</span></div>
-    <label for="comment">Yorumun <small>(isteğe bağlı)</small></label>
-    <textarea id="comment" name="comment" rows="3" maxlength="1000">${esc(d.comment)}</textarea>
-    <button class="main">${old ? 'Değişikliği kaydet' : 'Puanı kaydet'}</button>
-    <p class="hint">${late ? 'Sonuçlar açık. Kaydettikten sonra puanını değiştiremezsin.' : 'Sonuçlar açılana kadar puanını ve yorumunu yalnızca sen görürsün.'}</p>
+    <div class="rt">${btn('nudge', '−', 'round', `data-id="-1" aria-label="Puanı ${num(CONFIG.scoreStep)} azalt"`)}
+      <div class="dial pick" id="dial"><input id="score" name="score" type="range" min="${CONFIG.scoreMin}" max="${CONFIG.scoreMax}" step="${CONFIG.scoreStep}" value="${d.score ?? start}" data-set="${d.score == null ? '' : 1}" aria-label="Puan">${ring(d.score)}<div><output id="score-out" for="score">${d.score == null ? '–' : num(d.score)}</output><small>puanın</small></div></div>
+    ${btn('nudge', '+', 'round', `data-id="1" aria-label="Puanı ${num(CONFIG.scoreStep)} artır"`)}</div>
+    <p class="hint" id="how">${d.score == null ? 'Halkayı parmağınla çevir, düğmelerle ince ayar yap.' : ''}</p>
+    <textarea id="comment" name="comment" rows="2" maxlength="1000" aria-label="Yorumun, isteğe bağlı" placeholder="Birkaç kelime yaz…">${esc(d.comment)}</textarea>
+    <button class="main">${old ? 'Değişikliği kaydet' : 'Bileti damgala'}</button>
+    <p class="hint">${late ? 'Sonuçlar açık. Kaydettikten sonra puanını değiştiremezsin.' : `${old ? 'Puanın kayıtlı. ' : ''}Sonuçlar açılana kadar puanını ve yorumunu yalnızca sen görürsün.`}</p>
   </form>`;
-}
-
-function results(f) {
-  const rs = ratingsOf(f).sort((a, b) => b.score - a.score), m = mean(f);
-  if (!rs.length) return empty('Bu filme puan verilmedi', 'İlk puanı sen verebilirsin.');
-  return `<section class="results"><div class="score"><b>${avg(m)}</b><span>${rs.length} kişinin ortalaması${f.imdbRating ? `<br>IMDb puanı ${avg(f.imdbRating)}` : ''}</span></div>
-    <ul class="votes">${rs.map(r => `<li><div class="vote"><strong>${esc(name(r.memberId))}</strong><i><u style="width:${r.score / CONFIG.scoreMax * 100}%"></u></i><b>${num(r.score)}</b></div>${r.comment ? `<p>${esc(r.comment)}</p>` : ''}</li>`).join('')}</ul></section>`;
 }
 
 const filmRow = f => {
   const m = mean(f);
-  return `<a class="row" href="#film/${f.id}">${poster(f, 'mini')}<span><strong>${esc(f.title)}</strong><small>${meta(f)}</small><small>${day(f.rateAt)}</small></span><b class="big">${m == null ? '–' : avg(m)}</b></a>`;
+  return `<a class="co" href="#film/${f.id}"><span class="in">${poster(f, 'mini')}<span class="t"><strong>${esc(f.title)}</strong>${f.director ? `<span>${esc(f.director)}</span>` : ''}<span>${day(f.rateAt)}</span></span><b>${m == null ? '–' : avg(m)}</b></span></a>`;
 };
 
 /* ---------- ekranlar ---------- */
 function viewHome() {
   const cur = current(), last = past()[0];
-  const fresh = last && now() - new Date(last.rateAt) < CONFIG.resultsHours * 36e5;
+  const fresh = last && !last.old && now() - new Date(last.rateAt) < CONFIG.resultsHours * 36e5;
   const f = fresh ? last : cur, other = fresh ? cur : last;
   const news = [...S.news].sort((a, b) => b.at.localeCompare(a.at))[0];
-  if (!f) return `<header class="curtain short"><h1>Perde henüz kapalı</h1></header><main>${S.me.isMod
-    ? `<div class="empty"><h3>Haftanın filmini ekle</h3><p>Film eklenince geri sayım başlar ve herkes puanını girebilir.</p>${btn('film-form', 'Film ekle', 'main')}</div>`
-    : empty('Sıradaki film bekleniyor', 'Moderatör filmi duyurunca burada göreceksin.')}${last ? `<h2>Son izlenen</h2>${filmRow(last)}` : ''}</main>`;
+  if (!f) return `${head('Gişe henüz kapalı')}<main>${ticket(mascot + `<div><h2>${S.me.isMod ? 'Haftanın filmini ekle' : 'Sıradaki film bekleniyor'}</h2></div>`,
+    `<p>${S.me.isMod ? 'Film eklenince geri sayım başlar ve herkes puanını girebilir.' : 'Moderatör filmi duyurunca bileti burada göreceksin.'}</p>`)}${S.me.isMod ? btn('film-form', 'Film ekle', 'main') : ''}${last ? `<section><h2>Son izlenen</h2>${filmRow(last)}</section>` : ''}${installCard()}</main>`;
   const total = active().length, done = total - missing(f).length;
-  return `<header class="curtain">${poster(f, 'hero')}<div class="title"><p>${open(f) ? 'Sonuçlar açıldı' : 'Bu haftanın filmi'}</p><h1>${esc(f.title)}</h1><p>${meta(f)}</p>${extra(f)}</div></header>
-  <main>${open(f) ? '' : `<section class="ticket"><div class="count" id="count">${countdown(f)}</div><p>${when(f.rateAt)}</p></section>`}
+  return `${head(open(f) ? 'Ne düşündük?' : 'Haftanın bileti')}<main>
+    ${open(f) ? results(f) : filmTicket(f)}
     ${f.note ? `<p class="note">${esc(f.note)}</p>` : ''}${plot(f)}
-    ${open(f) ? results(f) + ratingForm(f) : ratingForm(f) + `<section><h2>${done === total ? 'Herkes puan verdi' : `${total} kişiden ${done} kişi puan verdi`}</h2><ul class="people">${active().map(m => `<li class="${(S.rated[f.id] || []).includes(m.id) ? 'on' : ''}">${esc(m.name)}</li>`).join('')}</ul></section>`}
+    ${ratingForm(f)}
+    ${open(f) ? '' : `<section class="who"><h2>${done === total ? 'Herkes puan verdi' : `${total} kişiden ${done} kişi puan verdi`}</h2><ul class="people">${active().map(m => `<li class="${(S.rated[f.id] || []).includes(m.id) ? 'on' : ''}">${avatar(m)}${esc(m.name)}</li>`).join('')}</ul></section>`}
     ${news ? `<section class="news"><h2>Son duyuru</h2><p>${esc(news.text)}</p><small>${day(news.at)}</small></section>` : ''}
     ${other ? `<section><h2>${fresh ? 'Sıradaki film' : 'Geçen film'}</h2>${filmRow(other)}</section>` : ''}
     ${installCard()}</main>`;
@@ -88,57 +120,102 @@ function viewHome() {
 
 function viewArchive() {
   const list = past();
-  return `<header class="bar"><h1>Arşiv</h1></header><main>${list.length
-    ? `<section><label for="sort">Sırala</label><select id="sort"><option value="new">En yeni</option><option value="top">En yüksek puan</option></select><div id="list">${list.map(filmRow).join('')}</div></section>`
-    : empty('Arşiv boş', 'Sonuçları açılan filmler burada birikir.')}</main>`;
+  return `${head('Biletlerimiz')}<main>${list.length
+    ? `<section><select id="sort" aria-label="Sırala"><option value="new">En yeni</option><option value="top">En yüksek puan</option></select><div id="list">${list.map(filmRow).join('')}</div></section>`
+    : ticket(mascot + '<div><h2>Koleksiyon boş</h2></div>', '<p>Sonuçları açılan filmlerin biletleri burada birikir.</p>')}</main>`;
 }
 
 function viewFilm(id) {
   const f = S.films.find(f => f.id === id);
-  if (!f) return `<header class="bar"><a class="back" href="#arsiv">${icon('geri')}Arşiv</a><h1>Film bulunamadı</h1></header><main></main>`;
-  return `<header class="curtain"><a class="back" href="#arsiv">${icon('geri')}Arşiv</a>${poster(f, 'hero')}<div class="title"><h1>${esc(f.title)}</h1><p>${meta(f)}</p>${extra(f)}<p>${day(f.rateAt)}</p></div></header>
-  <main>${f.note ? `<p class="note">${esc(f.note)}</p>` : ''}${plot(f)}${open(f) ? results(f) : `<p class="note">Sonuçlar ${when(f.rateAt)} açılacak.</p>`}${ratingForm(f)}
+  if (!f) return `${head('Film bulunamadı', back)}<main></main>`;
+  return `${head(open(f) ? 'Ne düşündük?' : 'Haftanın bileti', back)}<main>
+  ${open(f) ? results(f) : filmTicket(f)}${f.note ? `<p class="note">${esc(f.note)}</p>` : ''}${plot(f)}${ratingForm(f)}
   ${S.me.isMod ? `<div class="acts">${open(f) ? btn('share-results', 'Sonuçları paylaş', '', `data-id="${f.id}"`) : ''}${btn('film-form', 'Filmi düzenle', '', `data-id="${f.id}"`)}</div>` : ''}</main>`;
 }
 
 function viewStars() {
-  const now = new Date();
-  const inPeriod = s => period === 'all' || (d => d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear())(new Date(s.at));
-  const stars = S.stars.filter(inPeriod).sort((a, b) => b.at.localeCompare(a.at));
-  const table = active().map(m => ({ m, n: stars.filter(s => s.memberId === m.id).length })).filter(x => x.n).sort((a, b) => b.n - a.n || a.m.name.localeCompare(b.m.name, 'tr'));
-  return `<header class="bar gold"><h1>Yıldızlar</h1>${S.me.isMod ? btn('star-form', 'Yıldız ver', 'main') : ''}</header><main>
-    <div class="seg" role="group" aria-label="Dönem">${[['all', 'Tüm zamanlar'], ['month', 'Bu ay']].map(([k, l]) => `<button type="button" data-act="period" data-id="${k}" aria-pressed="${period === k}">${l}</button>`).join('')}</div>
-    ${table.length ? `<ol class="board">${table.map(x => `<li><b>${table.findIndex(y => y.n === x.n) + 1}</b><strong>${esc(x.m.name)}</strong><span class="stars" role="img" aria-label="${x.n} yıldız">${x.n > 5 ? `${icon('yildiz')}<b>${x.n}</b>` : icon('yildiz').repeat(x.n)}</span></li>`).join('')}</ol>
-    <section><h2>Neden verildi?</h2><ul class="log">${stars.map(s => `<li><div><strong>${esc(name(s.memberId))}</strong><p>${esc(s.reason)}</p><small>${day(s.at)}</small></div>${S.me.isMod ? btn('del-star', 'Geri al', 'quiet', `data-id="${s.id}"`) : ''}</li>`).join('')}</ul></section>`
-    : empty('Bu dönemde yıldız yok', 'Moderatör, öne çıkan üyelere yıldız verdiğinde burada görünür.')}</main>`;
+  const table = active().map(m => ({ m, stars: S.stars.filter(s => s.memberId === m.id).sort((a, b) => b.at.localeCompare(a.at)) }))
+    .filter(x => x.stars.length).sort((a, b) => b.stars.length - a.stars.length || a.m.name.localeCompare(b.m.name, 'tr'));
+  return `${head('Yıldızlar')}<main>
+    ${S.me.isMod ? btn('star-form', 'Yıldız ver', 'main') : ''}
+    ${table.length ? `<ul class="ls stars">${table.map(({ m, stars }) => `<li>${avatar(m)}<div><strong>${profileLink(m.id)}</strong>${stars.map(s => `<div class="why"><p>${esc(s.reason)}</p><small>${day(s.at)}</small>${S.me.isMod ? btn('del-star', 'Geri al', 'quiet', `data-id="${s.id}"`) : ''}</div>`).join('')}</div><b><span role="img" aria-label="Toplam ${stars.length} yıldız">${stars.length}${icon('yildiz')}</span></b></li>`).join('')}</ul>`
+      : empty('Henüz yıldız yok', S.me.isMod ? 'Öne çıkan bir üyeye yıldız verdiğinde burada görünür.' : 'Moderatör, öne çıkan üyelere yıldız verdiğinde burada görünür.')}</main>`;
 }
 
+const avatar = (m, bg = m?.bg) => `<i class="av" aria-hidden="true"${bg ? ` style="background:${esc(bg)}"` : ''}>${m?.img ? `<img src="${esc(m.img)}" alt="">` : esc([...(m?.name || '?')][0].toLocaleUpperCase('tr'))}</i>`;
+const COLORS = [['#f9c6cf', 'Pembe'], ['#fcd2b6', 'Şeftali'], ['#fbe3a2', 'Sarı'], ['#d5e6b5', 'Fıstık'], ['#bfe3d0', 'Nane'], ['#c3e0f0', 'Gök mavisi'], ['#d6cdf0', 'Lavanta'], ['#ecc9e6', 'Lila'], ['#e6d3bd', 'Kum'], ['#e58a8f', 'Mercan']];
+const self = () => S.members.find(m => m.id === S.me.id);
+const colorPicker = () => `<div class="big-av" id="big-av">${avatar(self(), bgPick)}</div>
+  <div class="swatches" role="group" aria-label="Arka plan rengi">${COLORS.map(([c, n]) => `<button type="button" data-act="bg" data-id="${c}" style="background:${c}" aria-label="${n}" aria-pressed="${c === bgPick}"></button>`).join('')}</div>`;
+// İlk giriş: hazır profil gösterilir, renk seçilince uygulama açılır.
+function viewWelcome() {
+  bgPick ||= COLORS[0][0];
+  return `${head('Hoş geldin!')}<main class="welcome"><form data-form="bg">
+    ${colorPicker()}<h2>${esc(S.me.name)}</h2><p>Bu profil senin. Arka plan rengini seç, sonra istediğin zaman değiştirebilirsin.</p>
+    <button class="main">Devam et</button></form>${btn('logout', 'Bu ben değilim', 'quiet')}</main>`;
+}
+const starsOf = id => S.stars.filter(s => s.memberId === id).length;
+// Üyenin yalnızca sonuçları açılmış filmlere verdiği puanlar; gizli puanlar burada görünmez.
+const votesOf = id => past().map(f => ({ f, r: ratingsOf(f).find(r => r.memberId === id) })).filter(x => x.r);
+const stats = list => `<dl class="stats">${list.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+
 function viewGroup() {
-  const news = [...S.news].sort((a, b) => b.at.localeCompare(a.at));
-  return `<header class="bar"><h1>Grup</h1></header><main>
-    <section><h2>Duyurular</h2>${news.length ? `<ul class="log">${news.map(n => `<li><div><p>${esc(n.text)}</p><small>${day(n.at)}</small></div>${S.me.isMod ? btn('del-news', 'Sil', 'quiet', `data-id="${n.id}"`) : ''}</li>`).join('')}</ul>` : '<p>Henüz duyuru yok.</p>'}</section>
-    <section><h2>${active().length} üye</h2><ul class="people">${active().map(m => `<li>${esc(m.name)}${m.isMod ? ' (moderatör)' : ''}</li>`).join('')}</ul></section>
-    <section><h2>Hesabın</h2><p>${esc(S.me.name)} olarak giriş yaptın.</p><div class="acts">${btn('pin-form', 'PIN değiştir')}${btn('logout', 'Çıkış yap')}</div></section>
+  const [last, ...older] = [...S.news].sort((a, b) => b.at.localeCompare(a.at));
+  const people = active().sort((a, b) => (b.id === S.me.id) - (a.id === S.me.id) || a.name.localeCompare(b.name, 'tr'));
+  const seen = past(), means = seen.map(mean).filter(m => m != null), cur = current();
+  const voted = m => cur && (S.rated[cur.id] || []).includes(m.id);
+  const del = n => S.me.isMod ? btn('del-news', 'Sil', 'quiet', `data-id="${n.id}"`) : '';
+  return `${head('Grup')}<main>
+    ${ticket(`<img class="logo" src="icons/logo.png" width="120" height="120" alt=""><div><h2>${esc(CONFIG.groupName)}</h2><p>${people.length} üye</p><p>Moderatör: ${esc(people.filter(m => m.isMod).map(m => m.name).join(', '))}</p></div>`,
+      stats([['İzlenen', `${seen.length} film`], ['Ortalama', means.length ? avg(means.reduce((t, x) => t + x, 0) / means.length) : '–'], ['Verilen', `${S.stars.length} yıldız`]]))}
+    <section><div class="sec"><h2>Duyurular</h2>${S.me.isMod ? btn('news-form', 'Duyuru yaz', 'quiet') : ''}</div>
+      ${last ? `<div class="news"><p>${esc(last.text)}</p><div class="sec"><small>${day(last.at)}</small>${del(last)}</div></div>` : '<p>Henüz duyuru yok.</p>'}
+      ${older.length ? `<details class="plain"><summary>Önceki duyurular (${older.length})</summary><ul class="log">${older.map(n => `<li><div><p>${esc(n.text)}</p><small>${day(n.at)}</small></div>${del(n)}</li>`).join('')}</ul></details>` : ''}</section>
+    <section><h2>Üyeler</h2>${cur ? `<p class="sub">${people.every(voted) ? 'Bu hafta herkes puan verdi.' : `Bu hafta ${people.filter(voted).length} kişi puan verdi, ${people.length - people.filter(voted).length} kişi bekleniyor.`}</p>` : ''}
+      <ul class="rows">${people.map(m => `<li><a href="#profil/${esc(m.id)}">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong><small>${[m.id === S.me.id && 'sen', m.isMod && 'moderatör', cur && (voted(m) ? 'puan verdi' : 'puanı bekleniyor')].filter(Boolean).join(', ').replace(/^./, c => c.toLocaleUpperCase('tr'))}</small></span>${starsOf(m.id) ? `<span class="n" role="img" aria-label="${starsOf(m.id)} yıldız">${starsOf(m.id)}${icon('yildiz')}</span>` : ''}${icon('ileri')}</a></li>`).join('')}</ul></section>
     ${installCard()}
     <section class="credit"><a href="https://www.themoviedb.org/" target="_blank" rel="noopener"><img src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB" width="92" loading="lazy"></a><p>Film bilgileri ve afişler TMDB'den, IMDb puanları OMDb'den alınır. This product uses the TMDB API but is not endorsed or certified by TMDB.</p></section>
     ${store.isDemo ? `<section class="demo"><h2>Deneme sürümü</h2><p>Buradaki kişiler, puanlar ve yorumlar örnektir. Yaptığın değişiklikler yalnızca bu cihazda kalır.</p>${btn('reset-demo', 'Örnek verileri sıfırla')}</section>` : ''}</main>`;
 }
 
+function viewProfile(id = S.me.id) {
+  const m = S.members.find(m => m.id === id), own = id === S.me.id, link = `<a class="back" href="#grup">${icon('geri')}Grup</a>`;
+  if (!m) return `${head('Üye bulunamadı', link)}<main></main>`;
+  const v = votesOf(id), cur = current(), secret = own && cur && mine(cur);
+  const best = v.reduce((a, x) => !a || x.r.score > a.r.score ? x : a, null), n = starsOf(id);
+  const film = ({ f, r }, note = '') => `<li><a href="#film/${esc(f.id)}"><span class="thumb">${poster(f, 'mini')}</span><span class="t"><strong>${esc(f.title)}</strong><small>${note || day(f.rateAt)}</small>${r.comment ? `<span class="say">${esc(r.comment)}</span>` : ''}</span><span class="n">${num(r.score)}</span></a></li>`;
+  return `${head(own ? 'Profilin' : 'Profil', own ? '' : link)}<main>
+    ${ticket(`${avatar(m)}<div><h2 class="xl">${esc(m.name)}</h2><p>${m.isMod ? 'Moderatör' : m.active ? 'Üye' : 'Eski üye'}</p>${best ? `<p>En yüksek puanı: ${esc(best.f.title)}</p>` : ''}</div>`,
+      stats([['Puanladığı', `${v.length} film`], ['Ortalaması', v.length ? avg(v.reduce((t, x) => t + x.r.score, 0) / v.length) : '–'], ['Topladığı', `${n} yıldız`]]), 'who-is')}
+    ${secret ? `<section><h2>Bu hafta</h2><ul class="rows">${film({ f: cur, r: secret }, 'Sonuçlar açılana kadar yalnızca sen görürsün')}</ul></section>` : ''}
+    <section><h2>${own ? 'İzlediklerin' : 'İzledikleri'}</h2>${v.length ? `<ul class="rows">${v.map(x => film(x)).join('')}</ul>` : `<p class="sub">${own ? 'Puan verdiğin filmler, sonuçları açılınca burada birikir.' : 'Sonuçları açılan bir filme henüz puan vermedi.'}</p>`}</section>
+    ${own ? `<section><h2>Hesabın</h2><ul class="rows">${[['name-form', 'Adını değiştir'], ['bg-form', 'Arka plan rengini değiştir']].map(([k, t]) => `<li><button type="button" data-act="${k}"><span class="t">${t}</span>${icon('ileri')}</button></li>`).join('')}<li><button type="button" data-act="logout"><span class="t">Çıkış yap</span>${icon('ileri')}</button></li></ul></section>` : S.me.isMod && !m.isMod && m.active ? btn('member', 'Üyeyi yönet', '', `data-id="${esc(id)}"`) : ''}</main>`;
+}
+
+const row = (act, title, sub = '', id = '', lead = '') => `<li><button type="button" data-act="${act}" data-id="${esc(id)}">${lead}<span class="t"><strong>${title}</strong>${sub ? `<small>${sub}</small>` : ''}</span>${icon('ileri')}</button></li>`;
+
 function viewManage() {
   if (!S.me.isMod) return viewHome();
-  const next = S.films.filter(f => !open(f)), cur = next[0], last = past()[0];
-  return `<header class="bar"><h1>Yönet</h1></header><main>
+  const [cur, ...queue] = S.films.filter(f => !open(f)), last = past()[0];
+  const wait = cur ? missing(cur) : [], total = active().length;
+  const people = active().sort((a, b) => b.isMod - a.isMod || a.name.localeCompare(b.name, 'tr'));
+  return `${head('Yönet')}<main>
     <div class="acts big3">${btn('film-form', 'Film ekle', 'main')}${btn('star-form', 'Yıldız ver')}${btn('news-form', 'Duyuru yaz')}</div>
-    <section><h2>WhatsApp'ta paylaş</h2><p>Metin hazır açılır, sen grubu seçip gönderirsin.</p><div class="acts">
-      ${cur ? btn('share-film', 'Haftanın filmi') + btn('share-remind', 'Puan hatırlatması') : ''}${last ? btn('share-results', 'Son sonuçlar', '', `data-id="${last.id}"`) : ''}${btn('share-invite', 'Davet')}</div></section>
-    <section><h2>Film sırası</h2>${next.length ? `<ul class="log">${next.map((f, i) => `<li><div><strong>${esc(f.title)}</strong><p>${when(f.rateAt)}</p><small>${i ? 'Üyeler henüz görmüyor' : 'Şu an yayında'}</small></div>${btn('film-form', 'Düzenle', 'quiet', `data-id="${f.id}"`)}</li>`).join('')}</ul>` : '<p>Sırada film yok.</p>'}</section>
-    <section><h2>Üyeler</h2><p>Davet kodu: <strong class="code">${esc(S.inviteCode)}</strong></p><div class="acts">${btn('renew-code', 'Kodu yenile')}</div>
-    <ul class="log">${active().map(m => `<li><div><strong>${esc(m.name)}</strong></div>${m.isMod ? '<small>Moderatör</small>' : btn('member', 'Düzenle', 'quiet', `data-id="${m.id}"`)}</li>`).join('')}</ul></section></main>`;
+    <section><div class="sec"><h2>Bu hafta</h2>${cur ? btn('film-form', 'Filmi düzenle', 'quiet', `data-id="${cur.id}"`) : ''}</div>
+      ${cur ? `${ticket(`<div class="arch small">${poster(cur, 'mini')}</div><div><h2>${esc(cur.title)}</h2><p>Sonuçlar ${when(cur.rateAt)}</p></div>`,
+        stats([['Kalan', `<span id="count">${countdown(cur)}</span>`], ['Puan veren', `${total - wait.length} kişi`], ['Beklenen', `${wait.length} kişi`]]))}
+      <p class="wait">${wait.length ? `<small>Puanı beklenenler</small>${wait.map(m => esc(m.name)).join(', ')}` : 'Herkes puanını verdi.'}</p>`
+      : '<p>Yayında film yok. Film eklediğinde geri sayım başlar.</p>'}</section>
+    <section><h2>Sıradaki filmler</h2>${queue.length ? `<p class="sub">Üyeler bu filmleri henüz görmüyor.</p><ul class="rows">${queue.map(f => row('film-form', esc(f.title), `Sonuçlar ${when(f.rateAt)}`, f.id, `<span class="thumb">${poster(f, 'mini')}</span>`)).join('')}</ul>` : '<p class="sub">Sırada başka film yok. Önümüzdeki haftaların filmlerini şimdiden ekleyebilirsin.</p>'}</section>
+    <section><div class="sec"><h2>Eski filmler</h2>${btn('old-form', 'Eski film ekle', 'quiet')}</div><p class="sub">Uygulamadan önce izlediğiniz filmleri ve üyelerin verdiği puanları buradan gir. ${S.films.some(f => f.old) ? `Şimdiye kadar ${S.films.filter(f => f.old).length} film eklendi; düzeltmek için arşivden filmi aç.` : ''}</p></section>
+    <section><h2>WhatsApp'ta paylaş</h2><p class="sub">Metin hazır açılır, sen grubu seçip gönderirsin.</p><ul class="rows">
+      ${cur ? row('share-film', 'Haftanın filmi', esc(cur.title)) + (wait.length ? row('share-remind', 'Puan hatırlatması', `${wait.length} kişi bekleniyor`) : '') : ''}${last ? row('share-results', 'Son sonuçlar', esc(last.title), last.id) : ''}${row('share-invite', 'Gruba davet', 'Davet linkini gruba gönder')}</ul></section>
+    <section><div class="sec"><h2>Üyeler</h2>${btn('add-form', 'Üye ekle', 'quiet')}</div><div class="invite"><p><small>Davet kodu</small><strong class="code">${esc(S.inviteCode)}</strong></p>${btn('renew-code', 'Yenile', 'quiet')}</div>
+      <ul class="rows">${people.map(m => m.isMod ? `<li class="still">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong><small>Moderatör</small></span></li>` : row('member', esc(m.name), '', m.id, avatar(m))).join('')}</ul></section></main>`;
 }
 
 function installCard() {
-  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) return '';
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (standalone) return '';
   if (installEvent) return `<section class="install"><h2>Ana ekrana ekle</h2><p>Uygulama gibi tam ekran açılsın.</p>${btn('install', 'Ekle', 'main')}</section>`;
   if (ios) return `<section class="install"><h2>Ana ekrana ekle</h2><p>Safari'de Paylaş düğmesine dokun, sonra “Ana Ekrana Ekle”yi seç.</p></section>`;
   if (/Android/.test(navigator.userAgent)) return `<section class="install"><h2>Ana ekrana ekle</h2><p>Chrome menüsünü aç, “Ana ekrana ekle”yi seç.</p></section>`;
@@ -146,54 +223,53 @@ function installCard() {
 }
 
 function viewAuth() {
-  const join = authMode === 'join';
-  return `<div class="auth"><header class="curtain"><div class="title"><h1>${CONFIG.groupName}</h1><p>Haftanın filmi, gizli puanlar ve yıldızlar</p></div></header><main>
-    <div class="seg" role="group" aria-label="Giriş türü"><button type="button" data-act="auth" data-id="login" aria-pressed="${!join}">Giriş yap</button><button type="button" data-act="auth" data-id="join" aria-pressed="${join}">Gruba katıl</button></div>
-    <form data-form="${authMode}">
-      ${join ? field('code', 'Davet kodu', 'required autocomplete="off" autocapitalize="characters"') : ''}
-      ${field('name', 'İsmin', 'required maxlength="30" autocomplete="username"')}
-      ${pinField('pin', join ? '4 rakamlı bir PIN belirle' : 'PIN')}
-      <button class="main">${join ? 'Katıl' : 'Giriş yap'}</button>
+  return `<div class="auth"><div class="awn" aria-hidden="true"></div><h1><img src="icons/logo.png" width="230" height="230" alt="${CONFIG.groupName}"></h1><main>
+    <form data-form="login">
+      ${field('name', 'Adın ve soyadın', 'required maxlength="40" class="low" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="name"')}
+      ${askCode ? `${field('code', 'Davet kodu', 'required autocomplete="off" autocapitalize="characters"')}<p class="hint">Gruptaki davet linkine dokunarak açarsan kod gerekmez.</p>` : ''}
+      <button class="main">Giriş yap</button>
     </form>
-    ${store.isDemo ? `<section class="demo"><h2>Deneme sürümü</h2><p>Örnek üyelerden biriyle hemen girebilirsin.</p><div class="acts">${btn('demo', 'Moderatör olarak dene', '', 'data-id="Deniz"')}${btn('demo', 'Üye olarak dene', '', 'data-id="Mert"')}</div></section>` : ''}</main></div>`;
+    ${store.isDemo ? `<section class="demo"><h2>Deneme sürümü</h2><p>Örnek üyelerden biriyle hemen girebilirsin.</p><div class="acts">${store.demoNames().map((n, i) => btn('demo', i ? 'Üye olarak dene' : 'Moderatör olarak dene', '', `data-id="${esc(n)}"`)).join('')}</div></section>` : ''}</main></div>`;
 }
 
 const field = (id, label, attrs = '', value = '') => `<label for="f-${id}">${label}</label><input id="f-${id}" name="${id}" value="${esc(value)}" ${attrs}>`;
-const pinField = (id, label) => field(id, label, 'type="password" required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" title="4 rakam" autocomplete="off"');
+const nameField = (value = '') => field('name', 'Ad soyad', 'required maxlength="25" class="low" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"', value);
 
 /* ---------- çizim ---------- */
-const routes = { film: viewHome, arsiv: viewArchive, yildiz: viewStars, grup: viewGroup, yonet: viewManage };
+const routes = { film: viewHome, arsiv: viewArchive, yildiz: viewStars, grup: viewGroup, profil: viewProfile, yonet: viewManage };
 let lastRoute = null;
 
 let shown = '';             // son çizilen verinin özeti; değişmediyse ekran yeniden çizilmez
-const digest = s => s && JSON.stringify({ ...s, now: 0, skew: 0 });
+const digest = s => s && JSON.stringify({ ...s, now: 0, skew: 0 }, (k, v) => k === 'poster' ? 0 : v);
 async function refresh() { S = await store.load(); shown = digest(S); render(); }
 // Başkalarının değişikliklerini arka planda alır; yazı yazan ya da pencere açan kişiyi bölmez.
 // force: sonuçlar açıldı; şimdi yenilenemezse birkaç saniye sonra tekrar denenir.
 async function quiet(force) {
   const later = () => { if (force) revealAt = new Date(0); };
   if (!S) return;
-  if (document.hidden || sheet.open || document.activeElement?.matches('input:not([type=range]),textarea,select')) return later();
+  if (turning || document.hidden || sheet.open || document.activeElement?.matches('input:not([type=range]),textarea,select')) return later();
   try {
     const next = await store.load();
-    if (sheet.open) return later();
+    if (turning || sheet.open) return later();
     if (!force && digest(next) === shown) return;
     S = next; shown = digest(next); render();
   } catch { later(); }
 }
 async function start() {
   try { await refresh(); }
-  catch (e) { app.innerHTML = `<header class="curtain short"><h1>${CONFIG.groupName}</h1></header><main><div class="empty"><h3>Açılamadı</h3><p>${esc(e.message)}</p>${btn('retry', 'Tekrar dene', 'main')}</div></main>`; }
+  catch (e) { app.innerHTML = `${head(CONFIG.groupName)}<main><div class="empty"><h3>Açılamadı</h3><p>${esc(e.message)}</p>${btn('retry', 'Tekrar dene', 'main')}</div></main>`; }
 }
 
 function render() {
   if (!S) { revealAt = null; app.innerHTML = viewAuth(); return; }
+  if (S.me.isMod) localStorage.setItem(INVITE, S.inviteCode);   // kendi yenilediği kodla yeniden girebilsin
+  if (!S.me.bg) { revealAt = null; app.innerHTML = viewWelcome(); return; }
   const [route, id] = location.hash.slice(1).split('/');
   const key = routes[route] ? route : 'film';
-  const tabs = [['film', 'Film'], ['arsiv', 'Arşiv'], ['yildiz', 'Yıldızlar'], ['grup', 'Grup']];
+  const tabs = [['film', 'Film'], ['arsiv', 'Arşiv'], ['yildiz', 'Yıldızlar'], ['grup', 'Grup'], ['profil', 'Profil']];
   if (S.me.isMod) tabs.push(['yonet', 'Yönet']);
-  const tab = id ? 'arsiv' : key;
-  app.innerHTML = (id && key === 'film' ? viewFilm(id) : routes[key]()) +
+  const tab = !id ? key : key === 'film' ? 'arsiv' : id === S.me.id ? 'profil' : 'grup';
+  app.innerHTML = (id && key === 'film' ? viewFilm(id) : routes[key](id)) +
     `<nav aria-label="Bölümler">${tabs.map(([k, l]) => `<a href="#${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span></a>`).join('')}</nav>`;
   const cur = current();
   revealAt = cur ? new Date(cur.rateAt) : null;
@@ -250,28 +326,47 @@ async function pickFilm(id) {
     picked = img;
     $('#f-poster').value = '';
     $('#f-search').value = '';
-    box.innerHTML = `<div class="picked">${img ? `<img src="${img}" alt="Seçilen afiş">` : ''}<p>${esc(d.title)} bilgileri dolduruldu.${d.imdbRating ? '' : ' IMDb puanı bulunamadı.'} Kontrol edip kaydet.</p></div>`;
+    box.innerHTML = `<div class="picked">${img ? `<img src="${img}" alt="Seçilen afiş">` : ''}<p>${esc(d.title)} bilgileri dolduruldu.${inArchive(d.title) ? ' <strong>Bu film arşivde zaten var.</strong>' : ''}${d.imdbRating ? '' : ' IMDb puanı bulunamadı.'} Kontrol edip kaydet.</p></div>`;
   } catch (e) { if (box.isConnected) box.innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
 }
 
-function filmForm(id) {
+const inArchive = (title, id) => S.films.some(f => f.id !== id && cleanName(f.title) === cleanName(title));
+let oldDate = '';           // arka arkaya eski film girerken son yazılan tarih
+// Eski film: kısa form. Film aramadan dolar, moderatör tarihi ve üyelerin puanlarını yazar.
+function oldForm(id) {
   picked = ''; searchNo++; clearTimeout(searchTimer);
-  const f = S.films.find(f => f.id === id), last = S.films.at(-1);
+  const f = S.films.find(f => f.id === id), rs = f ? ratingsOf(f) : [];
+  const people = S.members.filter(m => m.active || rs.some(r => r.memberId === m.id)).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  openSheet(f ? 'Eski filmi düzenle' : 'Eski film ekle', `<form data-form="oldFilm" data-id="${esc(f?.id)}">
+    ${store.searchFilms ? `${field('search', 'Filmi ara', 'type="search" autocomplete="off" placeholder="Türkçe veya orijinal adı"')}<div id="found" aria-live="polite"></div>` : ''}
+    ${field('title', 'Film adı', 'required maxlength="120"', f?.title)}
+    ${field('date', 'Ne zaman izlediniz?', `type="date" required min="2000-01-01" max="${localInput(new Date()).slice(0, 10)}"`, f ? localInput(new Date(f.rateAt)).slice(0, 10) : oldDate)}
+    <p class="hint left">Gününü hatırlamıyorsan yaklaşık bir tarih yaz.</p>
+    <fieldset class="scores"><legend>Verilen puanlar</legend><p class="hint left">Puan vermeyenleri boş bırak. 7,5 gibi yazabilirsin.</p>${people.map(m => `<label>${avatar(m)}<span>${esc(m.name)}</span><input name="p:${esc(m.id)}" inputmode="decimal" autocomplete="off" maxlength="4" placeholder="–" aria-label="${esc(m.name)}, puanı" value="${num(rs.find(r => r.memberId === m.id)?.score ?? NaN).replace('NaN', '')}"></label>`).join('')}</fieldset>
+    <details><summary>Diğer bilgiler</summary><div>${extraFields(f)}</div></details>
+    <button class="main">Kaydet</button>${f ? btn('del-film', 'Filmi sil', 'danger', `data-id="${f.id}"`) : '<button class="more" value="more">Kaydet ve yenisini ekle</button>'}</form>`);
+}
+const extraFields = f => `${field('director', 'Yönetmen', 'maxlength="120"', f?.director)}
+    <div class="two"><div>${field('year', 'Yıl', 'type="number" min="1888" max="2100" inputmode="numeric"', f?.year)}</div><div>${field('minutes', 'Süre (dk)', 'type="number" min="1" max="1000" inputmode="numeric"', f?.minutes)}</div></div>
+    <div class="two"><div>${field('genre', 'Tür', 'maxlength="120"', f?.genre)}</div><div>${field('imdbRating', 'IMDb puanı', 'type="number" min="1" max="10" step="0.1" inputmode="decimal"', f?.imdbRating)}</div></div>
+    <input type="hidden" id="f-imdbId" name="imdbId" value="${esc(f?.imdbId)}">
+    <label for="f-overview">Konusu <small>(isteğe bağlı)</small></label><textarea id="f-overview" name="overview" rows="3" maxlength="2000">${esc(f?.overview)}</textarea>
+    <label for="f-note">Not <small>(isteğe bağlı)</small></label><textarea id="f-note" name="note" rows="2" maxlength="500">${esc(f?.note)}</textarea>
+    <label for="f-poster">Afiş <small>(isteğe bağlı)</small></label><input id="f-poster" name="poster" type="file" accept="image/*">
+    ${f?.poster ? '<label class="check"><input type="checkbox" name="noPoster"> Yüklü afişi kaldır</label>' : ''}`;
+
+function filmForm(id) {
+  if (S.films.find(f => f.id === id)?.old) return oldForm(id);
+  picked = ''; searchNo++; clearTimeout(searchTimer);
+  const f = S.films.find(f => f.id === id), last = S.films.filter(f => !f.old).at(-1);
   let d = f ? new Date(f.rateAt) : last ? new Date(last.rateAt) : new Date();
   if (!f) { if (!last) d.setHours(21, 0, 0, 0); do d.setDate(d.getDate() + 7); while (d <= new Date()); }
   const locked = f && open(f);
   openSheet(f ? 'Filmi düzenle' : 'Film ekle', `<form data-form="film" data-id="${f?.id || ''}">
     ${store.searchFilms ? `${field('search', 'Filmi ara', 'type="search" autocomplete="off" placeholder="Türkçe veya orijinal adı"')}<div id="found" aria-live="polite"></div>` : ''}
     ${field('title', 'Film adı', 'required maxlength="120"', f?.title)}
-    ${field('director', 'Yönetmen', 'maxlength="120"', f?.director)}
-    <div class="two"><div>${field('year', 'Yıl', 'type="number" min="1888" max="2100" inputmode="numeric"', f?.year)}</div><div>${field('minutes', 'Süre (dk)', 'type="number" min="1" max="1000" inputmode="numeric"', f?.minutes)}</div></div>
-    <div class="two"><div>${field('genre', 'Tür', 'maxlength="120"', f?.genre)}</div><div>${field('imdbRating', 'IMDb puanı', 'type="number" min="1" max="10" step="0.1" inputmode="decimal"', f?.imdbRating)}</div></div>
-    <input type="hidden" id="f-imdbId" name="imdbId" value="${esc(f?.imdbId)}">
     ${field('rateAt', 'Sonuçlar ne zaman açılsın?', `type="datetime-local" required ${locked ? 'disabled' : ''}`, localInput(d))}
-    <label for="f-overview">Konusu <small>(isteğe bağlı)</small></label><textarea id="f-overview" name="overview" rows="3" maxlength="2000">${esc(f?.overview)}</textarea>
-    <label for="f-note">Not <small>(isteğe bağlı)</small></label><textarea id="f-note" name="note" rows="2" maxlength="500">${esc(f?.note)}</textarea>
-    <label for="f-poster">Afiş <small>(isteğe bağlı)</small></label><input id="f-poster" name="poster" type="file" accept="image/*">
-    ${f?.poster ? '<label class="check"><input type="checkbox" name="noPoster"> Yüklü afişi kaldır</label>' : ''}
+    ${extraFields(f)}
     <button class="main">Kaydet</button>${f ? btn('del-film', 'Filmi sil', 'danger', `data-id="${f.id}"`) : ''}</form>`);
 }
 
@@ -287,7 +382,7 @@ const texts = {
   film: f => `🎬 Bu haftanın filmi: *${f.title}*${f.year ? ` (${f.year})` : ''}${f.director ? `\nYönetmen: ${f.director}` : ''}${f.genre ? `\nTür: ${f.genre}` : ''}${imdb(f) ? `\n${imdb(f)}` : ''}${f.note ? `\n\n${f.note}` : ''}\n\nPuanlama: ${when(f.rateAt)}\n${appUrl()}`,
   remind: f => { const m = missing(f); return m.length ? `⏰ *${f.title}* için puan vermeyenler: ${m.map(x => x.name).join(', ')}\n\nSonuçlar ${when(f.rateAt)} açılıyor.\n${appUrl()}` : `✅ *${f.title}* için herkes puan verdi. Sonuçlar ${when(f.rateAt)} açılıyor.`; },
   results: f => { const m = mean(f); return `🍿 *${f.title}*${m == null ? '\nBu filme puan verilmedi.' : `\nGrubun puanı: *${avg(m)}*\n\n${ratingsOf(f).sort((a, b) => b.score - a.score).map(r => `${name(r.memberId)}: ${num(r.score)}`).join('\n')}`}\n\nYorumlar: ${appUrl()}`; },
-  invite: () => `🎟️ ${CONFIG.groupName} uygulamasına katıl:\n${appUrl()}\nDavet kodu: *${S.inviteCode}*`,
+  invite: () => `🎟️ *${CONFIG.groupName}* uygulaması hazır!\nLinke dokun, adını ve soyadını yaz, profilin açılsın:\n${appUrl()}?davet=${encodeURIComponent(S.inviteCode)}`,
 };
 
 /* ---------- olaylar ---------- */
@@ -297,25 +392,30 @@ const acts = {
   close: closeSheet,
   retry: start,
   confirm: () => onConfirm?.(),
-  auth: id => { authMode = id; render(); },
-  demo: async id => { await store.login(id, '1234'); await refresh(); },
-  logout: async () => { await store.logout(); draft = null; location.hash = ''; await refresh(); },
+  demo: async id => { await store.login(invite(), id); await refresh(); },
+  bg: c => {
+    bgPick = c; $('#big-av .av').style.background = c;
+    document.querySelectorAll('.swatches button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === c));
+  },
+  logout: async () => { await store.logout(); draft = null; bgPick = ''; location.hash = ''; await refresh(); },
   nudge: dir => { const s = $('#score'); dir > 0 ? s.stepUp() : s.stepDown(); pickScore(); keepDraft(); },
-  period: id => { period = id; render(); },
   install: async () => { const e = installEvent; installEvent = null; await e?.prompt(); render(); },
   'film-form': filmForm,
+  'old-form': () => oldForm(),
   'pick-film': pickFilm,
   'del-film': id => ask('Film silinsin mi?', 'Filme verilen bütün puanlar ve yorumlar da silinir. Bu işlem geri alınamaz.', 'Filmi sil', async () => { await store.deleteFilm(id); location.hash = 'yonet'; await done('Film silindi.'); }),
   'star-form': () => openSheet('Yıldız ver', `<form data-form="star"><label for="f-memberId">Kime?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>${field('reason', 'Sebebi', 'required maxlength="140"')}<button class="main">Yıldızı ver</button></form>`),
   'del-star': id => ask('Yıldız geri alınsın mı?', 'Yıldız üyenin toplamından düşer.', 'Yıldızı geri al', async () => { await store.deleteStar(id); await done('Yıldız geri alındı.'); }),
   'news-form': () => openSheet('Duyuru yaz', `<form data-form="news"><label for="f-text">Duyuru</label><textarea id="f-text" name="text" rows="4" required maxlength="1000"></textarea><button class="main">Yayınla</button></form>`),
   'del-news': id => ask('Duyuru silinsin mi?', 'Duyuru herkesin ekranından kalkar.', 'Duyuruyu sil', async () => { await store.deleteNews(id); await done('Duyuru silindi.'); }),
-  'pin-form': () => openSheet('PIN değiştir', `<form data-form="pin">${pinField('old', 'Şimdiki PIN')}${pinField('pin', 'Yeni PIN')}<button class="main">PIN'i değiştir</button></form>`),
-  member: id => openSheet(esc(name(id)), `<form data-form="reset-pin" data-id="${esc(id)}">${pinField('pin', 'Yeni PIN (üye unuttuysa)')}<button class="main">PIN'i değiştir</button></form><div class="acts">${btn('make-mod', 'Moderatör yap', '', `data-id="${esc(id)}"`)}${btn('del-member', 'Gruptan çıkar', 'danger', `data-id="${esc(id)}"`)}</div>`),
+  'name-form': () => openSheet('Adını değiştir', `<form data-form="rename">${nameField(S.me.name)}<p class="hint">Harfler küçük yazılır. Yeni adın giriş bilgin de olur, bir dahaki girişte onu yazarsın.</p><button class="main">Kaydet</button></form>`),
+  'bg-form': () => { bgPick = S.me.bg; openSheet('Arka plan rengi', `<form data-form="bg">${colorPicker()}<button class="main">Kaydet</button></form>`); },
+  'add-form': () => openSheet('Üye ekle', `<form data-form="add">${nameField()}<p class="hint">Üye bu adla giriş yapar. Çizimi olmayan üyelerde ismin baş harfi görünür.</p><button class="main">Ekle</button></form>`),
+  member: id => openSheet(esc(name(id)), `<p>Giriş yaparken yazdığı ad: ${esc(name(id))}</p><div class="acts">${btn('make-mod', 'Moderatör yap', '', `data-id="${esc(id)}"`)}${btn('del-member', 'Gruptan çıkar', 'danger', `data-id="${esc(id)}"`)}</div>`),
   'make-mod': id => ask('Moderatörlük devredilsin mi?', `${esc(name(id))} moderatör olur, sen normal üye olursun.`, 'Devret', async () => { await store.makeMod(id); location.hash = 'film'; await done('Moderatörlük devredildi.'); }),
   'del-member': id => ask('Üye çıkarılsın mı?', `${esc(name(id))} artık giriş yapamaz. Eski puanları ve yorumları arşivde kalır.`, 'Gruptan çıkar', async () => { await store.removeMember(id); await done('Üye çıkarıldı.'); }),
-  'renew-code': () => ask('Davet kodu yenilensin mi?', 'Eski kodla artık kimse katılamaz. Şimdiki üyeler etkilenmez.', 'Kodu yenile', async () => { await store.renewCode(); await done('Davet kodu yenilendi.'); }),
-  'reset-demo': () => ask('Örnek veriler sıfırlansın mı?', 'Denerken yaptığın bütün değişiklikler silinir.', 'Sıfırla', async () => { await store.resetDemo(); draft = null; location.hash = ''; await done('Örnek veriler yenilendi.'); }),
+  'renew-code': () => ask('Davet kodu yenilensin mi?', 'Eski davet linkiyle artık giriş yapılamaz. Şimdi girmiş olanlar etkilenmez; gruba yeni linki göndermen gerekir.', 'Kodu yenile', async () => { await store.renewCode(); await done('Davet kodu yenilendi.'); }),
+  'reset-demo': () => ask('Örnek veriler sıfırlansın mı?', 'Denerken yaptığın bütün değişiklikler silinir.', 'Sıfırla', async () => { await store.resetDemo(); draft = null; localStorage.removeItem(INVITE); location.hash = ''; await done('Örnek veriler yenilendi.'); }),
   'share-film': () => share(texts.film(current())),
   'share-remind': () => share(texts.remind(current())),
   'share-results': id => share(texts.results(S.films.find(f => f.id === id))),
@@ -323,24 +423,47 @@ const acts = {
   'share-invite': () => share(texts.invite()),
 };
 
+async function filmData(d, el) {
+  const id = el.dataset.id, old = S.films.find(f => f.id === id), file = el.elements.poster.files[0];
+  const poster = file ? await shrink(file) : picked ? picked : d.noPoster ? '' : old?.poster || null;
+  return { old, data: { id, title: d.title, director: d.director, year: +d.year, minutes: +d.minutes, note: d.note, genre: d.genre, overview: d.overview, imdbId: d.imdbId, imdbRating: +d.imdbRating, poster } };
+}
+
 const forms = {
-  login: async d => { await store.login(d.name, d.pin); await refresh(); },
-  join: async d => { await store.join(d.code, d.name, d.pin); await refresh(); toast('Gruba hoş geldin.'); },
+  login: async d => {
+    const code = d.code?.trim() || invite();
+    try { await store.login(code, d.name); }
+    catch (e) { if (e.badCode && !askCode) { askCode = true; render(); $('#f-name').value = d.name; } throw e; }
+    localStorage.setItem(INVITE, code); askCode = false; await refresh();
+  },
+  bg: async () => { const first = !S.me.bg; await store.setBg(bgPick); bgPick = ''; await done(first ? 'Profilin hazır.' : 'Rengin değişti.'); },
+  rename: async d => { await store.rename(cleanName(d.name)); await done('Adın değişti.'); },
+  add: async d => { await store.addMember(cleanName(d.name)); await done('Üye eklendi.'); },
   rating: async (d, el) => {
     if (!$('#score').dataset.set) throw Error('Önce puanını seç.');
     await store.saveRating(el.dataset.film, +d.score, d.comment); draft = null; await done('Puanın kaydedildi.');
   },
   film: async (d, el) => {
-    const id = el.dataset.id, old = S.films.find(f => f.id === id);
-    const file = el.elements.poster.files[0];
-    const img = file ? await shrink(file) : picked ? picked : d.noPoster ? '' : old?.poster || null;
-    await store.saveFilm({ id, title: d.title, director: d.director, year: +d.year, minutes: +d.minutes, note: d.note, genre: d.genre, overview: d.overview, imdbId: d.imdbId, imdbRating: +d.imdbRating, poster: img, rateAt: d.rateAt ?? old.rateAt });
+    const { old, data } = await filmData(d, el);
+    await store.saveFilm({ ...data, rateAt: d.rateAt ?? old.rateAt });
     await done('Film kaydedildi.');
+  },
+  oldFilm: async (d, el, by) => {
+    const ratings = {};
+    for (const i of el.querySelectorAll('.scores input')) {
+      const v = i.value.trim().replace(',', '.'), n = Math.round(+v * 10) / 10;
+      if (v && !(/^\d+(\.\d)?$/.test(v) && n >= CONFIG.scoreMin && n <= CONFIG.scoreMax)) { i.focus(); throw Error(`${name(i.name.slice(2))}: puan ${CONFIG.scoreMin} ile ${CONFIG.scoreMax} arasında olmalı, en fazla bir ondalıkla (7,5 gibi).`); }
+      if (v || S.ratings.some(r => r.filmId === el.dataset.id && 'p:' + r.memberId === i.name)) ratings[i.name.slice(2)] = v ? n : null;
+    }
+    if (inArchive(d.title, el.dataset.id) && el.dataset.twice !== d.title) { el.dataset.twice = d.title; throw Error('Bu film arşivde zaten var. Yine de eklemek için bir daha kaydet.'); }
+    const { data } = await filmData(d, el), [y, m, g] = d.date.split('-').map(Number);
+    await store.saveOldFilm({ ...data, ratings, rateAt: new Date(Math.min(new Date(y, m - 1, g, 12), now() - 6e4)).toISOString() });
+    oldDate = d.date;
+    if (by?.value !== 'more') return done('Film ve puanlar kaydedildi.');
+    await refresh(); oldForm(); sheet.scrollTop = 0; toast(`${d.title} kaydedildi. Sıradakini ekleyebilirsin.`);
   },
   star: async d => { await store.addStar(d.memberId, d.reason); await refresh(); offerShare(`${esc(name(d.memberId))} bir yıldız kazandı`, `⭐ *${name(d.memberId)}* bir yıldız kazandı!\n${d.reason}`); },
   news: async d => { await store.addNews(d.text); await refresh(); offerShare('Duyuru yayınlandı', `📣 ${d.text}`); },
-  pin: async d => { await store.changePin(d.old, d.pin); await done('PIN değişti.'); },
-  'reset-pin': async (d, el) => { await store.resetPin(el.dataset.id, d.pin); await done('Üyenin PIN\'i değişti.'); },
 };
 
 document.addEventListener('click', async e => {
@@ -352,13 +475,15 @@ document.addEventListener('submit', async e => {
   const el = e.target, fn = forms[el.dataset.form];
   if (!fn) return;
   e.preventDefault();
-  const b = el.querySelector('button.main'); b.disabled = true;
-  try { await fn(Object.fromEntries(new FormData(el)), el); } catch (err) { toast(err.message); }
-  finally { b.disabled = false; }
+  const bs = el.querySelectorAll('button.main,button.more'); bs.forEach(b => { b.disabled = true; });
+  try { await fn(Object.fromEntries(new FormData(el)), el, e.submitter); } catch (err) { toast(err.message); }
+  finally { bs.forEach(b => { b.disabled = false; }); }
 });
 function pickScore() {
   const s = $('#score'); s.dataset.set = 1;
   $('#score-out').textContent = num(+s.value);
+  $('#how').textContent = '';
+  $('#dial .v').setAttribute('stroke-dasharray', `${pct(+s.value)} 100`);
 }
 const keepDraft = () => {
   const el = document.querySelector('[data-form=rating]');
@@ -369,17 +494,40 @@ document.addEventListener('input', e => {
   if (e.target.id === 'f-search') searchSoon(e.target.value);
   if (e.target.closest('[data-form=rating]')) keepDraft();
 });
-// Çubuk ortadayken tam o noktaya dokunmak "input" üretmez; yine de puan sayılsın.
-document.addEventListener('pointerup', e => { if (e.target.id === 'score') { pickScore(); keepDraft(); } });
+// Puan halkası: parmak nereye giderse halka oraya kadar dolar.
+let turning = false;
+function turn(e, first) {
+  const dial = $('#dial'), s = $('#score');
+  if (!dial) return false;
+  const r = dial.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+  if (first && Math.hypot(x, y) < r.width * 0.27) return false;       // ortadaki yazıya dokunmak puan sayılmaz
+  const part = (Math.atan2(x, -y) / (2 * Math.PI) + 1) % 1;
+  let v = part * CONFIG.scoreMax;
+  if (!first && Math.abs(v - s.value) > CONFIG.scoreMax / 2) v = +s.value > CONFIG.scoreMax / 2 ? CONFIG.scoreMax : CONFIG.scoreMin; // tepeden geçince 10'dan 1'e atlamasın
+  s.value = Math.min(CONFIG.scoreMax, Math.max(CONFIG.scoreMin, v));
+  pickScore(); keepDraft();
+  return true;
+}
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest('#dial') || !turn(e, true)) return;
+  turning = true; e.preventDefault(); document.activeElement?.blur();
+});
+document.addEventListener('pointermove', e => { if (turning) turn(e); });
+for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => { turning = false; });
 document.addEventListener('change', e => {
   if (e.target.id !== 'sort') return;
   const list = past();
   if (e.target.value === 'top') list.sort((a, b) => (mean(b) ?? -1) - (mean(a) ?? -1));
   $('#list').innerHTML = list.map(filmRow).join('');
 });
-// Arama kutusunda Enter formu kaydetmesin.
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'f-search') e.preventDefault(); });
-sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
+// Arama kutusunda Enter formu kaydetmesin; puan kutusunda sıradaki üyeye geçsin.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !e.target.matches?.('#f-search,.scores input')) return;
+  e.preventDefault();
+  if (e.target.id !== 'f-search') { const all = [...e.target.form.querySelectorAll('.scores input')]; (all[all.indexOf(e.target) + 1] || e.target).focus(); }
+});
+// Uzun film formu yanlışlıkla dışarı dokununca kapanıp yazılanları silmesin.
+sheet.addEventListener('click', e => { if (e.target === sheet && !sheet.querySelector('#f-title')) closeSheet(); });
 addEventListener('hashchange', render);
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (S && !sheet.open && !draft) render(); });
 
@@ -393,5 +541,7 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { quiet(); });
 setInterval(() => quiet(), 60000);
 
+store.onPoster = f => document.querySelectorAll(`[data-poster="${CSS.escape(f.id)}"]`).forEach(el => { el.outerHTML = poster(f, el.className.replace('poster', '').trim()); });
+readInvite();
 start();
 if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js');
