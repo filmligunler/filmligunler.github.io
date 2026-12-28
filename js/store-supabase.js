@@ -21,7 +21,8 @@ async function rpc(fn, args = {}) {
   if (data?.code === 'P0001') throw Error(data.message);          // bizim yazdığımız, okunur hata
   if (data?.code === 'PGRST202') throw Error('Veritabanı henüz kurulmamış.');
   console.error(fn, res.status, data);
-  throw Error('Bir sorun oldu, biraz sonra tekrar dene.');
+  // Kod, ekran görüntüsünden nedeni anlamak için: örn. 23514 films_director_check
+  throw Error(`Bir sorun oldu, biraz sonra tekrar dene. (Kod: ${[data?.code || res.status, data?.message?.match(/constraint "(\w+)"/)?.[1]].filter(Boolean).join(' ')})`);
 }
 const call = (fn, args) => rpc(fn, { p_token: token(), ...args });
 const enter = r => localStorage.setItem(SESSION, r.token);
@@ -58,11 +59,18 @@ async function filmInfo(body) {
   throw Error(data?.error || 'Film bilgisi alınamadı.');
 }
 
+// Çok yönetmenli filmlerde liste veritabanı sınırını (120) aşabilir: sığan adlar kalır.
+function fitNames(text) {
+  const s = (text || '').trim();
+  if ([...s].length <= 120) return s;
+  const cut = [...s].slice(0, 120).join(''), end = cut.lastIndexOf(',');
+  return (end > 0 ? cut.slice(0, end) : cut).trim();
+}
 function filmArgs(d) {
   const when = new Date(d.rateAt);
   if (isNaN(when)) throw Error('Zamanı seç.');
   const same = d.id && d.poster && [...files].some(([k, v]) => k.startsWith(d.id + '/') && v === d.poster);
-  return { p_id: d.id || null, p_title: d.title, p_director: d.director, p_year: d.year || null, p_minutes: d.minutes || null, p_note: d.note, p_poster: same || d.poster == null ? null : d.poster, p_rate_at: when.toISOString(),
+  return { p_id: d.id || null, p_title: d.title, p_director: fitNames(d.director), p_year: d.year || null, p_minutes: d.minutes || null, p_note: d.note, p_poster: same || d.poster == null ? null : d.poster, p_rate_at: when.toISOString(),
     p_genre: d.genre, p_overview: d.overview, p_imdb_id: d.imdbId, p_imdb_rating: d.imdbRating || null };
 }
 
