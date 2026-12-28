@@ -136,13 +136,19 @@ function viewFilm(id) {
   ${S.me.isMod ? `<div class="acts">${open(f) ? btn('share-results', 'Sonuçları paylaş', '', `data-id="${f.id}"`) : ''}${btn('film-form', 'Filmi düzenle', '', `data-id="${f.id}"`)}</div>` : ''}</main>`;
 }
 
+const starList = id => S.stars.filter(s => s.memberId === id).sort((a, b) => b.at.localeCompare(a.at));
 function viewStars() {
-  const table = active().map(m => ({ m, stars: S.stars.filter(s => s.memberId === m.id).sort((a, b) => b.at.localeCompare(a.at)) }))
-    .filter(x => x.stars.length).sort((a, b) => b.stars.length - a.stars.length || a.m.name.localeCompare(b.m.name, 'tr'));
+  const table = active().map(m => ({ m, n: starsOf(m.id) })).filter(x => x.n).sort((a, b) => b.n - a.n || a.m.name.localeCompare(b.m.name, 'tr'));
   return `${head('Yıldızlar')}<main>
     ${S.me.isMod ? btn('star-form', 'Yıldız ver', 'main') : ''}
-    ${table.length ? `<ul class="ls stars">${table.map(({ m, stars }) => `<li>${avatar(m)}<div><strong>${profileLink(m.id)}</strong>${stars.map(s => `<div class="why">${s.reason ? `<p>${esc(s.reason)}</p>` : ''}<small>${day(s.at)}</small>${S.me.isMod ? btn('del-star', 'Geri al', 'quiet', `data-id="${s.id}"`) : ''}</div>`).join('')}</div><b><span role="img" aria-label="Toplam ${stars.length} yıldız">${stars.length}${icon('yildiz')}</span></b></li>`).join('')}</ul>`
+    ${table.length ? `<ul class="rows stars">${table.map(({ m, n }) => `<li><button type="button" data-act="stars" data-id="${esc(m.id)}">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong></span><span class="n" role="img" aria-label="${n} yıldız">${n}${icon('yildiz')}</span></button></li>`).join('')}</ul>`
       : empty('Henüz yıldız yok', S.me.isMod ? 'Öne çıkan bir üyeye yıldız verdiğinde burada görünür.' : 'Başkan, öne çıkan üyelere yıldız verdiğinde burada görünür.')}</main>`;
+}
+// Üyeler yalnızca sebebi yazılmış yıldızları görür; başkan geri alabilsin diye sebepsizler de ona listelenir.
+function starSheet(id) {
+  const all = starList(id), list = all.filter(s => s.reason || S.me.isMod);
+  openSheet(esc(name(id)), `<div class="total">${avatar(S.members.find(m => m.id === id))}<p><small>Toplam</small><span>${all.length} yıldız ${icon('yildiz')}</span></p></div>
+    ${list.length ? `<ul class="log">${list.map(s => `<li><div><p${s.reason ? '' : ' class="none"'}>${esc(s.reason) || 'Sebep yazılmadı'}</p><small>${day(s.at)}</small></div>${S.me.isMod ? btn('del-star', 'Geri al', 'quiet', `data-id="${s.id}"`) : ''}</li>`).join('')}</ul>` : ''}`);
 }
 
 const avatar = (m, bg = m?.bg) => `<i class="av" aria-hidden="true"${bg ? ` style="background:${esc(bg)}"` : ''}>${m?.img ? `<img src="${esc(m.img)}" alt="">` : esc([...(m?.name || '?')][0].toLocaleUpperCase('tr'))}</i>`;
@@ -415,6 +421,7 @@ const acts = {
   'pick-film': pickFilm,
   'del-film': id => ask('Film silinsin mi?', 'Filme verilen bütün puanlar ve yorumlar da silinir. Bu işlem geri alınamaz.', 'Filmi sil', async () => { await store.deleteFilm(id); location.hash = 'yonet'; await done('Film silindi.'); }),
   'star-form': () => openSheet('Yıldız ver', `<form data-form="star"><label for="f-memberId">Kime?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>${field('reason', 'Sebebi (isteğe bağlı)', 'maxlength="140"')}<button class="main">Yıldızı ver</button></form>`),
+  stars: starSheet,
   'del-star': id => ask('Yıldız geri alınsın mı?', 'Yıldız üyenin toplamından düşer.', 'Yıldızı geri al', async () => { await store.deleteStar(id); await done('Yıldız geri alındı.'); }),
   'news-form': () => openSheet('Duyuru yaz', `<form data-form="news"><label for="f-text">Duyuru</label><textarea id="f-text" name="text" rows="4" required maxlength="1000"></textarea><button class="main">Yayınla</button></form>`),
   'del-news': id => ask('Duyuru silinsin mi?', 'Duyuru herkesin ekranından kalkar.', 'Duyuruyu sil', async () => { await store.deleteNews(id); await done('Duyuru silindi.'); }),
