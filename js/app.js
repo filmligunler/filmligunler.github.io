@@ -514,7 +514,14 @@ document.addEventListener('pointerdown', e => {
 });
 document.addEventListener('pointermove', e => { if (turning) turn(e); });
 for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => { turning = false; });
-// Ekranı en üstten aşağı çekince veriler yenilenir. Yazılmakta olan puan ve yorum (draft) korunur.
+// Sitede bu sayfadakinden farklı bir sürüm var mı? (index.html içindeki app.js?v=...)
+async function newVersion() {
+  try {
+    const html = await (await fetch(location.pathname, { cache: 'no-cache' })).text(), v = html.match(/js\/app\.js\?v=(\d+)/)?.[1];
+    return !!v && v !== new URL(import.meta.url).searchParams.get('v');
+  } catch { return false; }
+}
+// Ekranı en üstten aşağı çekince veriler yenilenir; yeni sürüm yayınlandıysa sayfa onunla açılır. Yazılmakta olan puan ve yorum (draft) korunur.
 const PULL = 70, ptr = document.createElement('div');
 ptr.id = 'ptr'; ptr.setAttribute('aria-hidden', 'true'); ptr.innerHTML = '<img src="icons/misir.png" width="50" height="50" alt=""><span></span>';
 document.body.append(ptr);
@@ -542,7 +549,11 @@ document.addEventListener('touchend', async () => {
   if (!pull?.on) { pull = null; return; }
   if (pull.d < PULL) return ptrEnd();
   pull = null; loading = true; ptr.classList.remove('drag'); ptrMove(PULL); ptrSay('Yenileniyor…'); ptr.classList.add('spin');
-  try { await Promise.all([refresh(), new Promise(r => setTimeout(r, 700))]); toast('Güncel, yenilendi.'); }
+  try {
+    const [fresh] = await Promise.all([newVersion(), refresh(), new Promise(r => setTimeout(r, 700))]);
+    if (fresh) { sessionStorage.setItem('yeni-surum', JSON.stringify(draft)); location.reload(); return; }
+    toast('Güncel, yenilendi.');
+  }
   catch (err) { toast(err.message); }
   finally { loading = false; ptrEnd(); }
 });
@@ -576,5 +587,7 @@ setInterval(() => quiet(), 60000);
 
 store.onPoster = f => document.querySelectorAll(`[data-poster="${CSS.escape(f.id)}"]`).forEach(el => { el.outerHTML = poster(f, el.className.replace('poster', '').trim()); });
 readInvite();
-start();
+const updated = sessionStorage.getItem('yeni-surum');   // çekince yeni sürüme geçildi: yarım kalan puan geri gelsin
+if (updated) { sessionStorage.removeItem('yeni-surum'); draft = JSON.parse(updated); }
+start().then(() => { if (updated) toast('Uygulama güncellendi.'); });
 if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
