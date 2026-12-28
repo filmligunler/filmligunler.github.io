@@ -48,6 +48,7 @@ function readInvite() {
 const btn = (act, label, cls = '', data = '') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const empty = (title, text) => `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
 const head = (title, extra = '') => `<div class="awn" aria-hidden="true"></div><header>${extra}<h1>${title}</h1></header>`;
+const VERSION = new URL(import.meta.url).searchParams.get('v');   // index.html içindeki app.js?v=...
 const back = `<a class="back" href="#arsiv">${icon('geri')}Arşiv</a>`;
 const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
 const ticket = (up, dn, cls = '') => `<div class="tk ${cls}"><div class="up">${up}</div><div class="cut"></div><div class="dn">${dn}</div></div>`;
@@ -191,7 +192,7 @@ function viewProfile(id = S.me.id) {
       stats([['Puanladığı', `${v.length} film`], ['Ortalaması', v.length ? avg(v.reduce((t, x) => t + x.r.score, 0) / v.length) : '–'], ['Topladığı', `${n} yıldız`]]), 'who-is')}
     ${secret ? `<section><h2>Bu hafta</h2><ul class="rows">${film({ f: cur, r: secret }, 'Sonuçlar açılana kadar yalnızca sen görürsün')}</ul></section>` : ''}
     <section><h2>${own ? 'İzlediklerin' : 'İzledikleri'}</h2>${v.length ? `<ul class="rows">${v.map(x => film(x)).join('')}</ul>` : `<p class="sub">${own ? 'Puan verdiğin filmler, sonuçları açılınca burada birikir.' : 'Sonuçları açılan bir filme henüz puan vermedi.'}</p>`}</section>
-    ${own ? `<section><h2>Hesabın</h2><ul class="rows">${[['name-form', 'Adını değiştir'], ['bg-form', 'Arka plan rengini değiştir']].map(([k, t]) => `<li><button type="button" data-act="${k}"><span class="t">${t}</span>${icon('ileri')}</button></li>`).join('')}<li><button type="button" data-act="logout"><span class="t">Çıkış yap</span>${icon('ileri')}</button></li></ul></section>` : S.me.isMod && !m.isMod && m.active ? btn('member', 'Üyeyi yönet', '', `data-id="${esc(id)}"`) : ''}</main>`;
+    ${own ? `<section><h2>Hesabın</h2><ul class="rows">${[['name-form', 'Adını değiştir'], ['bg-form', 'Arka plan rengini değiştir']].map(([k, t]) => `<li><button type="button" data-act="${k}"><span class="t">${t}</span>${icon('ileri')}</button></li>`).join('')}<li><button type="button" data-act="logout"><span class="t">Çıkış yap</span>${icon('ileri')}</button></li></ul>${VERSION ? `<p class="hint">Sürüm ${VERSION}</p>` : ''}</section>` : S.me.isMod && !m.isMod && m.active ? btn('member', 'Üyeyi yönet', '', `data-id="${esc(id)}"`) : ''}</main>`;
 }
 
 const row = (act, title, sub = '', id = '', lead = '') => `<li><button type="button" data-act="${act}" data-id="${esc(id)}">${lead}<span class="t"><strong>${title}</strong>${sub ? `<small>${sub}</small>` : ''}</span>${icon('ileri')}</button></li>`;
@@ -523,11 +524,11 @@ document.addEventListener('pointerdown', e => {
 });
 document.addEventListener('pointermove', e => { if (turning) turn(e); });
 for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => { turning = false; });
-// Sitede bu sayfadakinden farklı bir sürüm var mı? (index.html içindeki app.js?v=...)
+// Sitede açık olandan farklı bir sürüm var mı? (index.html içindeki app.js?v=...)
 async function newVersion() {
   try {
     const html = await (await fetch(location.pathname, { cache: 'no-cache' })).text(), v = html.match(/js\/app\.js\?v=(\d+)/)?.[1];
-    return !!v && v !== new URL(import.meta.url).searchParams.get('v');
+    return !!v && v !== VERSION;
   } catch { return false; }
 }
 // Ekranı en üstten aşağı çekince veriler yenilenir; yeni sürüm yayınlandıysa sayfa onunla açılır. Yazılmakta olan puan ve yorum (draft) korunur.
