@@ -19,8 +19,9 @@ let people = ['deniz aydın', 'ece şahin', 'mert kaya', 'zeynep arı', 'can yı
 if (location.hostname === 'localhost') try { const r = await fetch('ozel/uyeler.json'); if (r.ok) people = await r.json(); } catch { /* yoksa örnek isimler */ }
 
 function seed() {
-  const next = new Date(Date.now() + 3 * 36e5); // haftanın filminin yorumlaması yeni başlamış olsun
-  next.setMinutes(0, 0, 0);
+  const next = new Date();
+  next.setHours(23, 0, 0, 0);
+  next.setDate(next.getDate() + 3); // örnekler hep hafta ortasında başlasın
   const week = n => { const d = new Date(next); d.setDate(d.getDate() + n * 7); return d.toISOString(); };
   const members = people.map(({ name, art = '' }, i) => ({ id: 'u' + i, name, art, bg: '', isMod: i === 0, active: true }));
   const films = [
@@ -30,7 +31,7 @@ function seed() {
     ['f4', 'Parazit', 2019, 'Bong Joon-ho', 132, -1, ''],
     ['f5', 'Perfect Days', 2023, 'Wim Wenders', 124, 0, 'Sakin bir film. Telefonu kenara koyup izleyin.'],
     ['f6', 'Sevmek Zamanı', 1965, 'Metin Erksan', null, 1, ''],
-  ].map(([id, title, year, director, minutes, w, note]) => ({ id, title, year, director, minutes, note, poster: '', startAt: w > 0 ? null : new Date(new Date(week(w)) - 4 * 36e5).toISOString(), rateAt: w > 0 ? null : week(w), day: null, addedAt: week(w - 2) }));
+  ].map(([id, title, year, director, minutes, w, note]) => ({ id, title, year, director, minutes, note, poster: '', startAt: w > 0 ? null : new Date(new Date(week(w)) - 2 * 36e5).toISOString(), rateAt: w > 0 ? null : week(w), day: null, addedAt: week(w - 2) }));
   const scores = {
     f1: [9, 9.5, 8, 10, 7.5, 9, null, 9, 8.5, 9.5, 8],
     f2: [9, 8.5, 10, 8, 9, 7.5, 9.5, 8, 9, null, 9],
@@ -54,7 +55,7 @@ function seed() {
     [2, 'Whiplash gecesini organize etti', 20], [9, 'Gelecek ay için film listesi hazırladı', 3], [1, 'Yeni üyeye grubu anlattı', 34], [3, 'Yönetmen hakkında bilgi paylaştı', 40]]
     .map(([m, reason, d], i) => ({ id: 's' + i, memberId: 'u' + m, reason, at: ago(d) }));
   const news = [
-    { id: 'n1', text: 'Bu haftanın filmi Perfect Days. Puanlarınızı yorumlama bitmeden girmeyi unutmayın.', at: ago(1) },
+    { id: 'n1', text: 'Bu haftanın filmi Perfect Days. Puanlarınızı yorumlama başlamadan girmeyi unutmayın.', at: ago(1) },
     { id: 'n2', text: 'Gelecek ay için film önerilerinizi gruba yazabilirsiniz.', at: ago(5) }];
   return { inviteCode: 'FILM24', members, films, ratings, stars, news };
 }
@@ -76,6 +77,7 @@ const revealed = f => !!f.rateAt && new Date(f.rateAt) <= new Date();
 const timeOf = f => f.rateAt ? +new Date(f.rateAt) : f.day ? +new Date(`${f.day}T23:59`) : null;
 const orderOf = f => timeOf(f) ?? Math.min(Infinity, ...db.films.filter(x => !revealed(x) && x.addedAt > f.addedAt).map(timeOf).filter(t => t != null));
 const queue = () => db.films.filter(f => !revealed(f)).sort((a, b) => (orderOf(a) === orderOf(b) ? 0 : orderOf(a) - orderOf(b)) || (timeOf(a) != null) - (timeOf(b) != null) || a.addedAt.localeCompare(b.addedAt));
+const shared = f => !!f.rateAt && new Date(f.startAt || f.rateAt) <= new Date();   // puanlar herkese açık mı
 const talking = f => f.startAt && new Date(f.startAt) <= new Date();
 function freeName(name, self) {
   name = cleanName(name);
@@ -107,15 +109,14 @@ export const store = {
     if (!u) return null;
     const next = queue(), films = [...db.films.filter(revealed).sort((a, b) => a.rateAt.localeCompare(b.rateAt)), ...next];
     const current = next.find(talking) || next[0];
-    const visible = films.filter(f => u.isMod || revealed(f) || f === current);
-    const open = new Set(films.filter(revealed).map(f => f.id));
+    const open = new Set(films.filter(shared).map(f => f.id));
     const rated = {};
     for (const r of db.ratings) (rated[r.filmId] ||= []).push(r.memberId);
     return structuredClone({
       me: { id: u.id, name: u.name, isMod: u.isMod, bg: u.bg },
       inviteCode: u.isMod ? db.inviteCode : null,
       members: db.members.map(({ art, ...m }) => ({ ...m, img: artUrl(art) })),
-      films: visible, current: current?.id || null,
+      films, current: current?.id || null,
       ratings: db.ratings.filter(r => open.has(r.filmId) || r.memberId === u.id),
       rated, stars: db.stars, news: db.news,
     });
@@ -123,11 +124,10 @@ export const store = {
 
   async saveRating(filmId, score, comment) {
     const u = user(), f = film(filmId);
-    if (!f.rateAt || (f.startAt && !talking(f))) fail('Yorumlama henüz başlamadı.');
     const steps = (score - CONFIG.scoreMin) / CONFIG.scoreStep;
     if (!(score >= CONFIG.scoreMin && score <= CONFIG.scoreMax) || Math.abs(steps - Math.round(steps)) > 1e-6) fail('Önce puanını seç.');
     const old = db.ratings.find(r => r.filmId === filmId && r.memberId === u.id);
-    if (old && revealed(f)) fail('Yorumlama bitti, puan artık değiştirilemez.');
+    if (old && shared(f)) fail('Puanlar açıldı, puanın artık değiştirilemez.');
     comment = comment.trim().slice(0, 1000);
     if (old) Object.assign(old, { score, comment });
     else db.ratings.push({ filmId, memberId: u.id, score, comment });

@@ -12,9 +12,9 @@ Veriler Supabase'de ortak durur.
 
 ## Kurallar
 - Her filmin yorumlama günü ve saat aralığı vardır; isteğe bağlıdır, boşsa "Belli değil" yazar.
-- Puan ve yorum yalnızca aralık başlayınca girilir, bitene kadar gizlidir (başkandan da). Yalnızca kimin puan verdiği görünür.
-- Aralık bitince sonuçlar açılır ve sıradaki film haftanın filmi olur. Verilmiş puan değişmez; vermemiş olan sonradan bir kez ekleyebilir.
-- Sıradaki filmleri yalnızca başkan görür. Sıra tarihe göredir; tarihi olmayanlar eklenme sırasını korur.
+- Haftanın filmine her an puan ve yorum girilir; aralık başlayana kadar gizlidir (başkandan da). Yalnızca kimin puan verdiği görünür.
+- Aralık başlayınca puanlar herkese açılır; verilmiş puan değişmez, vermemiş olan bir kez ekleyebilir. Aralık bitince sıradaki film haftanın filmi olur.
+- Sıradaki filmleri herkes görür. Sıra tarihe göredir; tarihi olmayanlar eklenme sırasını korur.
 - Uygulamadan önce izlenmiş filmleri ve puanlarını başkan girer ve düzeltir; uygulamada oylanan filmlerin puanlarına dokunamaz.
 - Gruptan çıkan üyenin eski puanları arşivde kalır.
 

@@ -46,7 +46,7 @@ alter table fg.films add column if not exists imdb_id text not null default '' c
 alter table fg.films add column if not exists imdb_rating numeric(3,1) check (imdb_rating between 1 and 10);
 -- old: uygulamadan önce izlenmiş film; puanlarını başkan girer ve düzeltir.
 alter table fg.films add column if not exists old boolean not null default false;
--- Yorumlama: start_at başlangıç, rate_at bitiş (sonuçlar o an açılır). İkisi de boş olabilir; saat belli değilse yalnızca day yazılır.
+-- Yorumlama: start_at başlangıç (puan ve yorumlar o an herkese açılır), rate_at bitiş (sıradaki film öne geçer). İkisi de boş olabilir; saat belli değilse yalnızca day yazılır.
 alter table fg.films alter column rate_at drop not null;
 alter table fg.films add column if not exists start_at timestamptz;
 alter table fg.films add column if not exists day date;
@@ -196,12 +196,11 @@ begin
     'members', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'isMod', is_mod, 'active', active, 'bg', bg, 'artRev', case when art = '' then '' else left(fg.hash(art), 12) end) order by joined_at, id), '[]') from fg.members),
     'films', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'director', director, 'year', year, 'minutes', minutes, 'note', note, 'posterRev', poster_rev, 'genre', genre, 'overview', overview, 'imdbId', imdb_id, 'imdbRating', imdb_rating, 'startAt', start_at, 'rateAt', rate_at, 'day', day, 'old', old)
                 order by coalesce(rate_at <= now(), false) desc, fg.film_order(f), fg.film_time(f) nulls first, added_at, id), '[]')
-                from fg.films f where u.is_mod or rate_at <= now() or id = cur),
+                from fg.films f),
     'ratings', (select coalesce(jsonb_agg(jsonb_build_object('filmId', r.film_id, 'memberId', r.member_id, 'score', r.score, 'comment', r.comment) order by r.film_id, r.member_id), '[]')
-                  from fg.ratings r join fg.films f on f.id = r.film_id where f.rate_at <= now() or r.member_id = u.id),
+                  from fg.ratings r join fg.films f on f.id = r.film_id where coalesce(f.start_at, f.rate_at) <= now() or r.member_id = u.id),
     'rated', (select coalesce(jsonb_object_agg(x.film_id, x.ids), '{}') from
-                (select r.film_id, jsonb_agg(r.member_id order by r.member_id) ids from fg.ratings r join fg.films f on f.id = r.film_id
-                  where u.is_mod or f.rate_at <= now() or f.id = cur group by r.film_id) x),
+                (select r.film_id, jsonb_agg(r.member_id order by r.member_id) ids from fg.ratings r group by r.film_id) x),
     'stars', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'memberId', member_id, 'reason', reason, 'at', at) order by at, id), '[]') from fg.stars),
     'news', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'text', text, 'at', at) order by at, id), '[]') from fg.news));
 end $$;
@@ -209,9 +208,9 @@ end $$;
 -- Afişler büyük olduğu için ayrı gelir; uygulama bir kez indirip saklar.
 create or replace function public.fg_poster(p_token text, p_film uuid) returns text
 language plpgsql stable security definer set search_path = '' as $$
-declare u fg.members := fg.me(p_token);
 begin
-  return (select poster from fg.films where id = p_film and (u.is_mod or rate_at <= now() or id = fg.current_film()));
+  perform fg.me(p_token);
+  return (select poster from fg.films where id = p_film);
 end $$;
 
 -- Üye çizimi (SVG); afişler gibi bir kez indirilip saklanır.
@@ -253,11 +252,10 @@ declare u fg.members := fg.me(p_token); f fg.films;
 begin
   select * into f from fg.films where id = p_film and (rate_at <= now() or id = fg.current_film());
   if f.id is null then raise exception 'Film bulunamadı.'; end if;
-  if f.rate_at is null or f.start_at > now() then raise exception 'Yorumlama henüz başlamadı.'; end if;
   if p_score is null or p_score not between 1 and 10 or p_score <> round(p_score, 1) then raise exception 'Önce puanını seç.'; end if;
-  if f.rate_at <= now() then
+  if coalesce(f.start_at, f.rate_at) <= now() then   -- puanlar açıldı: verilmiş puan değişmez, vermeyen bir kez ekler
     insert into fg.ratings values (f.id, u.id, p_score, left(trim(coalesce(p_comment, '')), 1000)) on conflict do nothing;
-    if not found then raise exception 'Yorumlama bitti, puan artık değiştirilemez.'; end if;
+    if not found then raise exception 'Puanlar açıldı, puanın artık değiştirilemez.'; end if;
   else
     insert into fg.ratings values (f.id, u.id, p_score, left(trim(coalesce(p_comment, '')), 1000))
       on conflict (film_id, member_id) do update set score = excluded.score, comment = excluded.comment;
