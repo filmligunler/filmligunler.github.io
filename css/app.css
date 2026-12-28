@@ -1,7 +1,7 @@
 /* Krem zemin, soluk pembe biletler, kırmızı tente. Yazılar ince ve yuvarlak (Quicksand). */
 :root{color-scheme:light;--cream:#fff6ea;--pink:#fde1e3;--rose:#e3a9b2;--red:#cf3a48;--wine:#b72f3d;--ink:#642733;--dim:#875059;--g:max(20px,env(safe-area-inset-left),calc(50vw - 230px))}
 *{box-sizing:border-box;min-width:0}
-html{background:var(--cream);-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+html{overscroll-behavior-y:contain;background:var(--cream);-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--cream);color:var(--ink);font:500 16px/1.45 Quicksand,'Nunito',system-ui,sans-serif;overflow-x:clip;overflow-wrap:break-word}
 /* iPhone'da saat ve pilin arkası düz kırmızı kalsın */
 body::before{content:'';position:fixed;inset:0 0 auto;height:env(safe-area-inset-top);background:var(--red);z-index:6}
@@ -96,6 +96,9 @@ button.danger{background:none;box-shadow:inset 0 0 0 1.5px var(--rose)}
 .rows .say{font-size:15px;line-height:1.35;margin-top:2px}.rows a .n{align-self:center}
 .who-is .up{padding:22px 20px 12px;align-items:center}.who-is .up .av{width:104px;height:104px;font-size:36px;background:var(--cream)}
 nav:has(a:nth-child(6)) a{font-size:12px}@media(max-width:359px){nav a{font-size:11.5px}nav:has(a:nth-child(6)) a{font-size:10.5px}}
+/* aşağı çekince inen patlamış mısır */
+#ptr{position:fixed;z-index:7;left:50%;top:calc(env(safe-area-inset-top) - 56px);width:48px;height:48px;border-radius:50%;overflow:hidden;border:3px solid #fffbf5;box-shadow:0 2px 8px #64273340;pointer-events:none;visibility:hidden;transform:translate(-50%,0);transition:transform .25s,visibility .25s}#ptr img{display:block;width:100%}
+#ptr.drag,#ptr.spin{visibility:visible}#ptr.drag{transition:none}#ptr.ready{border-color:var(--red)}#ptr.spin img{animation:don .8s linear infinite}@keyframes don{to{transform:rotate(1turn)}}
 .empty{text-align:center;padding:12px 0}.empty p{margin:6px 0 16px}
 .low{text-transform:lowercase}.low::placeholder{text-transform:none}
 .big-av{display:grid;justify-items:center}.big-av .av{width:210px;height:210px;font-size:90px;border:7px solid #fffbf5;box-shadow:0 2px 8px #64273326;transition:background .2s}

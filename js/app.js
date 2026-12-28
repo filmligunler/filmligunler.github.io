@@ -514,6 +514,36 @@ document.addEventListener('pointerdown', e => {
 });
 document.addEventListener('pointermove', e => { if (turning) turn(e); });
 for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => { turning = false; });
+// Ekranı en üstten aşağı çekince veriler yenilenir. Yazılmakta olan puan ve yorum (draft) korunur.
+const ptr = $('#ptr'), PULL = 70;
+let pull = null, loading = false;
+const ptrMove = d => { ptr.style.transform = `translate(-50%, ${d}px) rotate(${(d - PULL) * 3}deg)`; ptr.classList.toggle('ready', d >= PULL); };
+const ptrEnd = () => { pull = null; ptr.classList.remove('drag', 'ready', 'spin'); ptr.style.transform = ''; };
+document.addEventListener('touchstart', e => {
+  pull = S && !loading && !sheet.open && !turning && scrollY <= 0 && e.touches.length === 1 && !e.target.closest('#dial,textarea,input,select')
+    ? { x: e.touches[0].clientX, y: e.touches[0].clientY, d: 0, on: false } : null;
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (!pull) return;
+  const dx = e.touches[0].clientX - pull.x, dy = e.touches[0].clientY - pull.y;
+  if (e.touches.length > 1) return ptrEnd();
+  if (!pull.on) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    if (dy < Math.abs(dx) || scrollY > 0) { pull = null; return; }   // yana ya da yukarı kaydırma
+    pull.on = true; ptr.classList.add('drag');
+  }
+  if (e.cancelable) e.preventDefault();
+  pull.d = Math.min(PULL + 30, Math.max(0, dy * 0.5)); ptrMove(pull.d);
+}, { passive: false });
+document.addEventListener('touchend', async () => {
+  if (!pull?.on) { pull = null; return; }
+  if (pull.d < PULL) return ptrEnd();
+  pull = null; loading = true; ptr.classList.remove('drag'); ptrMove(PULL); ptr.classList.add('spin');
+  try { await Promise.all([refresh(), new Promise(r => setTimeout(r, 500))]); }
+  catch (err) { toast(err.message); }
+  finally { loading = false; ptrEnd(); }
+});
+document.addEventListener('touchcancel', ptrEnd);
 document.addEventListener('change', e => {
   if (e.target.id !== 'sort') return;
   const list = past();
