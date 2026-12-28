@@ -121,10 +121,17 @@ function viewHome() {
 
 let sort = 'new';   // arşiv sıralaması; filme girip dönünce ve ekran yenilenince korunur
 const sorted = () => sort === 'top' ? past().sort((a, b) => (mean(b) ?? -1) - (mean(a) ?? -1)) : past();
+let query = '';     // arşiv araması; filme girip dönünce korunur, alttaki Arşiv sekmesine basınca temizlenir
+// Büyük küçük harf ve Türkçe harf farkı aranmaz: "sarki" yazınca "Şarkı" bulunur.
+const plain = s => String(s ?? '').toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+function archiveRows() {
+  const words = plain(query).split(' ').filter(Boolean);
+  const list = sorted().filter(f => { const t = plain(`${f.title} ${f.director}`); return words.every(w => t.includes(w)); });
+  return list.map(filmRow).join('') || '<p class="hint">Bu aramaya uyan film yok.</p>';
+}
 function viewArchive() {
-  const list = sorted();
-  return `${head('Biletlerimiz')}<main>${list.length
-    ? `<section><select id="sort" aria-label="Sırala"><option value="new">En yeni</option><option value="top"${sort === 'top' ? ' selected' : ''}>En yüksek puan</option></select><div id="list">${list.map(filmRow).join('')}</div></section>`
+  return `${head('Biletlerimiz')}<main>${past().length
+    ? `<section><input id="find" type="search" value="${esc(query)}" placeholder="Film ya da yönetmen ara" aria-label="Arşivde ara" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><select id="sort" aria-label="Sırala"><option value="new">En yeni</option><option value="top"${sort === 'top' ? ' selected' : ''}>En yüksek puan</option></select><div id="list" aria-live="polite">${archiveRows()}</div></section>`
     : ticket(mascot + '<div><h2>Koleksiyon boş</h2></div>', '<p>Sonuçları açılan filmlerin biletleri burada birikir.</p>')}</main>`;
 }
 
@@ -285,6 +292,7 @@ function render() {
   const tab = !id ? key : key === 'film' ? 'arsiv' : id === S.me.id ? 'profil' : 'grup';
   const moved = location.hash !== lastRoute;
   if (moved && lastRoute !== null) spots.set(lastRoute, scrollY);
+  if (moved && toTop === '#arsiv' && toTop === location.hash) query = '';
   app.innerHTML = (id && key === 'film' ? viewFilm(id) : routes[key](id)) +
     `<nav aria-label="Bölümler">${tabs.map(([k, l]) => `<a href="#${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span></a>`).join('')}</nav>`;
   const cur = current();
@@ -413,7 +421,7 @@ const acts = {
     bgPick = c; $('#big-av .av').style.background = c;
     document.querySelectorAll('.swatches button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === c));
   },
-  logout: async () => { await store.logout(); spots.clear(); sort = 'new'; draft = null; bgPick = ''; location.hash = ''; await refresh(); },
+  logout: async () => { await store.logout(); spots.clear(); sort = 'new'; query = ''; draft = null; bgPick = ''; location.hash = ''; await refresh(); },
   nudge: dir => { const s = $('#score'); dir > 0 ? s.stepUp() : s.stepDown(); pickScore(); keepDraft(); },
   install: async () => { const e = installEvent; installEvent = null; await e?.prompt(); render(); },
   'film-form': filmForm,
@@ -509,6 +517,7 @@ const keepDraft = () => {
 document.addEventListener('input', e => {
   if (e.target.id === 'score') pickScore();
   if (e.target.id === 'f-search') searchSoon(e.target.value);
+  if (e.target.id === 'find') { query = e.target.value; $('#list').innerHTML = archiveRows(); }
   if (e.target.closest('[data-form=rating]')) keepDraft();
 });
 // Puan halkası: parmak nereye giderse halka oraya kadar dolar.
@@ -578,10 +587,11 @@ document.addEventListener('touchcancel', ptrEnd);
 document.addEventListener('change', e => {
   if (e.target.id !== 'sort') return;
   sort = e.target.value;
-  $('#list').innerHTML = sorted().map(filmRow).join('');
+  $('#list').innerHTML = archiveRows();
 });
 // Arama kutusunda Enter formu kaydetmesin; puan kutusunda sıradaki üyeye geçsin.
 document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'find') return e.target.blur();   // klavye kapansın, sonuçlar görünsün
   if (e.key !== 'Enter' || !e.target.matches?.('#f-search,.scores input')) return;
   e.preventDefault();
   if (e.target.id !== 'f-search') { const all = [...e.target.form.querySelectorAll('.scores input')]; (all[all.indexOf(e.target) + 1] || e.target).focus(); }
