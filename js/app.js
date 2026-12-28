@@ -515,9 +515,12 @@ document.addEventListener('pointerdown', e => {
 document.addEventListener('pointermove', e => { if (turning) turn(e); });
 for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => { turning = false; });
 // Ekranı en üstten aşağı çekince veriler yenilenir. Yazılmakta olan puan ve yorum (draft) korunur.
-const ptr = $('#ptr'), PULL = 70;
+const PULL = 70, ptr = document.createElement('div');
+ptr.id = 'ptr'; ptr.setAttribute('aria-hidden', 'true'); ptr.innerHTML = '<img src="icons/misir.png" width="50" height="50" alt=""><span></span>';
+document.body.append(ptr);
 let pull = null, loading = false;
-const ptrMove = d => { ptr.style.transform = `translate(-50%, ${d}px) rotate(${(d - PULL) * 3}deg)`; ptr.classList.toggle('ready', d >= PULL); };
+const ptrSay = t => { ptr.lastChild.textContent = t; };
+const ptrMove = d => { ptr.style.transform = `translate(-50%, ${d}px)`; ptr.firstChild.style.transform = `rotate(${Math.min(0, d - PULL) * 3}deg)`; ptr.classList.toggle('ready', d >= PULL); ptrSay(d >= PULL ? 'Bırak, yenilensin' : 'Yenilemek için çek'); };
 const ptrEnd = () => { pull = null; ptr.classList.remove('drag', 'ready', 'spin'); ptr.style.transform = ''; };
 document.addEventListener('touchstart', e => {
   pull = S && !loading && !sheet.open && !turning && scrollY <= 0 && e.touches.length === 1 && !e.target.closest('#dial,textarea,input,select')
@@ -538,8 +541,8 @@ document.addEventListener('touchmove', e => {
 document.addEventListener('touchend', async () => {
   if (!pull?.on) { pull = null; return; }
   if (pull.d < PULL) return ptrEnd();
-  pull = null; loading = true; ptr.classList.remove('drag'); ptrMove(PULL); ptr.classList.add('spin');
-  try { await Promise.all([refresh(), new Promise(r => setTimeout(r, 500))]); }
+  pull = null; loading = true; ptr.classList.remove('drag'); ptrMove(PULL); ptrSay('Yenileniyor…'); ptr.classList.add('spin');
+  try { await Promise.all([refresh(), new Promise(r => setTimeout(r, 700))]); toast('Güncel, yenilendi.'); }
   catch (err) { toast(err.message); }
   finally { loading = false; ptrEnd(); }
 });
@@ -574,4 +577,4 @@ setInterval(() => quiet(), 60000);
 store.onPoster = f => document.querySelectorAll(`[data-poster="${CSS.escape(f.id)}"]`).forEach(el => { el.outerHTML = poster(f, el.className.replace('poster', '').trim()); });
 readInvite();
 start();
-if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
