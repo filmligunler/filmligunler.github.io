@@ -168,7 +168,6 @@ export const store = {
 
   async addStar(memberId, reason) {
     mod(); member(memberId);
-    if (!reason.trim()) fail('Yıldızın sebebini yaz.');
     db.stars.push({ id: id(), memberId, reason: reason.trim(), at: new Date().toISOString() }); save();
   },
   async deleteStar(sid) { mod(); db.stars = db.stars.filter(s => s.id !== sid); save(); },

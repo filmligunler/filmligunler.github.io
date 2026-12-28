@@ -141,7 +141,7 @@ function viewStars() {
     .filter(x => x.stars.length).sort((a, b) => b.stars.length - a.stars.length || a.m.name.localeCompare(b.m.name, 'tr'));
   return `${head('Yıldızlar')}<main>
     ${S.me.isMod ? btn('star-form', 'Yıldız ver', 'main') : ''}
-    ${table.length ? `<ul class="ls stars">${table.map(({ m, stars }) => `<li>${avatar(m)}<div><strong>${profileLink(m.id)}</strong>${stars.map(s => `<div class="why"><p>${esc(s.reason)}</p><small>${day(s.at)}</small>${S.me.isMod ? btn('del-star', 'Geri al', 'quiet', `data-id="${s.id}"`) : ''}</div>`).join('')}</div><b><span role="img" aria-label="Toplam ${stars.length} yıldız">${stars.length}${icon('yildiz')}</span></b></li>`).join('')}</ul>`
+    ${table.length ? `<ul class="ls stars">${table.map(({ m, stars }) => `<li>${avatar(m)}<div><strong>${profileLink(m.id)}</strong>${stars.map(s => `<div class="why">${s.reason ? `<p>${esc(s.reason)}</p>` : ''}<small>${day(s.at)}</small>${S.me.isMod ? btn('del-star', 'Geri al', 'quiet', `data-id="${s.id}"`) : ''}</div>`).join('')}</div><b><span role="img" aria-label="Toplam ${stars.length} yıldız">${stars.length}${icon('yildiz')}</span></b></li>`).join('')}</ul>`
       : empty('Henüz yıldız yok', S.me.isMod ? 'Öne çıkan bir üyeye yıldız verdiğinde burada görünür.' : 'Başkan, öne çıkan üyelere yıldız verdiğinde burada görünür.')}</main>`;
 }
 
@@ -414,7 +414,7 @@ const acts = {
   'old-form': () => oldForm(),
   'pick-film': pickFilm,
   'del-film': id => ask('Film silinsin mi?', 'Filme verilen bütün puanlar ve yorumlar da silinir. Bu işlem geri alınamaz.', 'Filmi sil', async () => { await store.deleteFilm(id); location.hash = 'yonet'; await done('Film silindi.'); }),
-  'star-form': () => openSheet('Yıldız ver', `<form data-form="star"><label for="f-memberId">Kime?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>${field('reason', 'Sebebi', 'required maxlength="140"')}<button class="main">Yıldızı ver</button></form>`),
+  'star-form': () => openSheet('Yıldız ver', `<form data-form="star"><label for="f-memberId">Kime?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>${field('reason', 'Sebebi (isteğe bağlı)', 'maxlength="140"')}<button class="main">Yıldızı ver</button></form>`),
   'del-star': id => ask('Yıldız geri alınsın mı?', 'Yıldız üyenin toplamından düşer.', 'Yıldızı geri al', async () => { await store.deleteStar(id); await done('Yıldız geri alındı.'); }),
   'news-form': () => openSheet('Duyuru yaz', `<form data-form="news"><label for="f-text">Duyuru</label><textarea id="f-text" name="text" rows="4" required maxlength="1000"></textarea><button class="main">Yayınla</button></form>`),
   'del-news': id => ask('Duyuru silinsin mi?', 'Duyuru herkesin ekranından kalkar.', 'Duyuruyu sil', async () => { await store.deleteNews(id); await done('Duyuru silindi.'); }),
@@ -472,7 +472,7 @@ const forms = {
     if (by?.value !== 'more') return done('Film ve puanlar kaydedildi.');
     await refresh(); oldForm(); sheet.scrollTop = 0; toast(`${d.title} kaydedildi. Sıradakini ekleyebilirsin.`);
   },
-  star: async d => { await store.addStar(d.memberId, d.reason); await refresh(); offerShare(`${esc(name(d.memberId))} bir yıldız kazandı`, `⭐ *${name(d.memberId)}* bir yıldız kazandı!\n${d.reason}`); },
+  star: async d => { await store.addStar(d.memberId, d.reason); await refresh(); offerShare(`${esc(name(d.memberId))} bir yıldız kazandı`, `⭐ *${name(d.memberId)}* bir yıldız kazandı!${d.reason.trim() ? `\n${d.reason.trim()}` : ''}`); },
   news: async d => { await store.addNews(d.text); await refresh(); offerShare('Duyuru yayınlandı', `📣 ${d.text}`); },
 };
 

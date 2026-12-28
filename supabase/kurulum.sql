@@ -62,9 +62,12 @@ create table if not exists fg.ratings (
 create table if not exists fg.stars (
   id uuid primary key default gen_random_uuid(),
   member_id uuid not null references fg.members on delete cascade,
-  reason text not null check (char_length(reason) between 1 and 140),
+  reason text not null check (char_length(reason) <= 140),
   at timestamptz not null default now()
 );
+-- Yıldızın sebebi isteğe bağlı (önceki kurulumlarda zorunluydu).
+alter table fg.stars drop constraint if exists stars_reason_check;
+alter table fg.stars add constraint stars_reason_check check (char_length(reason) <= 140);
 create table if not exists fg.news (
   id uuid primary key default gen_random_uuid(),
   text text not null check (char_length(text) between 1 and 1000),
@@ -317,9 +320,8 @@ create or replace function public.fg_add_star(p_token text, p_member uuid, p_rea
 language plpgsql volatile security definer set search_path = '' as $$
 begin
   perform fg.moderator(p_token);
-  if trim(coalesce(p_reason, '')) = '' then raise exception 'Yıldızın sebebini yaz.'; end if;
   if not exists (select 1 from fg.members where id = p_member and active) then raise exception 'Üye bulunamadı.'; end if;
-  insert into fg.stars (member_id, reason) values (p_member, left(trim(p_reason), 140));
+  insert into fg.stars (member_id, reason) values (p_member, left(trim(coalesce(p_reason, '')), 140));
 end $$;
 
 create or replace function public.fg_delete_star(p_token text, p_id uuid) returns void
