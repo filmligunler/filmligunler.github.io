@@ -67,10 +67,8 @@ function fitNames(text) {
   return (end > 0 ? cut.slice(0, end) : cut).trim();
 }
 function filmArgs(d) {
-  const when = new Date(d.rateAt);
-  if (isNaN(when)) throw Error('Zamanı seç.');
   const same = d.id && d.poster && [...files].some(([k, v]) => k.startsWith(d.id + '/') && v === d.poster);
-  return { p_id: d.id || null, p_title: d.title, p_director: fitNames(d.director), p_year: d.year || null, p_minutes: d.minutes || null, p_note: d.note, p_poster: same || d.poster == null ? null : d.poster, p_rate_at: when.toISOString(),
+  return { p_id: d.id || null, p_title: d.title, p_director: fitNames(d.director), p_year: d.year || null, p_minutes: d.minutes || null, p_note: d.note, p_poster: same || d.poster == null ? null : d.poster, p_rate_at: d.rateAt || null,
     p_genre: d.genre, p_overview: d.overview, p_imdb_id: d.imdbId, p_imdb_rating: d.imdbRating || null };
 }
 
@@ -104,7 +102,7 @@ export const store = {
     return s;
   },
   saveRating: (id, score, comment) => call('save_rating', { p_film: id, p_score: score, p_comment: comment }),
-  saveFilm: d => call('save_film', filmArgs(d)),
+  saveFilm: d => call('save_film', { ...filmArgs(d), p_start_at: d.startAt || null, p_day: d.day || null }),
   saveOldFilm: d => call('save_old_film', { ...filmArgs(d), p_ratings: d.ratings }),
   deleteFilm: id => call('delete_film', { p_id: id }),
   addStar: (id, reason) => call('add_star', { p_member: id, p_reason: reason }),

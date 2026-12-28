@@ -1,6 +1,6 @@
 import { CONFIG } from './config.js';
 import { store } from './store.js';
-import { esc, num, avg, day, clock, when, localInput, icon, poster, shrink, cleanName } from './ui.js';
+import { esc, num, avg, day, clock, when, weekday, localInput, icon, poster, shrink, cleanName } from './ui.js';
 
 const $ = s => document.querySelector(s);
 const app = $('#app'), sheet = $('#sheet');
@@ -8,11 +8,18 @@ let S = null;               // ekrandaki veri
 let installEvent = null;
 let draft = null;           // kaydedilmemiş puan: { filmId, score, comment }
 let bgPick = '';            // karşılama ekranında ya da pencerede seçilen renk, kaydedilene kadar
-let revealAt = null;        // sonuçların açılacağı an; gelince ekran yenilenir
+let revealAt = null;        // yorumlamanın başlayacağı ya da biteceği an; gelince ekran yenilenir
 
 /* ---------- veri yardımcıları ---------- */
 const now = () => Date.now() + (S?.skew || 0);   // sunucu saatine göre; telefonun saati yanlış olabilir
-const open = f => new Date(f.rateAt) <= now();
+// startAt–rateAt yorumlama aralığı. Boşsa henüz belli değil; bitince sonuçlar açılır.
+const open = f => !!f.rateAt && new Date(f.rateAt) <= now();
+const started = f => !!f.rateAt && (!f.startAt || new Date(f.startAt) <= now());
+const UNKNOWN = 'Belli değil';
+const dayOf = f => f.startAt || f.rateAt || (f.day ? `${f.day}T12:00` : '');
+const talkDay = f => dayOf(f) ? weekday(dayOf(f)) : UNKNOWN;
+const hours = f => !f.rateAt ? UNKNOWN : f.startAt ? `${clock(f.startAt)} – ${clock(f.rateAt)}` : `${clock(f.rateAt)} bitiş`;
+const slot = f => !dayOf(f) ? UNKNOWN : f.rateAt ? `${talkDay(f)}, ${hours(f)}` : `${talkDay(f)}, saati belli değil`;
 const name = id => S.members.find(m => m.id === id)?.name || 'Eski üye';
 const active = () => S.members.filter(m => m.active);
 const ratingsOf = f => S.ratings.filter(r => r.filmId === f.id);
@@ -23,7 +30,7 @@ const meta = f => [f.director, f.year, f.minutes && `${f.minutes} dk`].filter(Bo
 const imdb = f => f.imdbRating && (CONFIG.imdbBeforeResults || open(f)) ? `IMDb ${avg(f.imdbRating)}` : '';
 const plot = f => f.overview ? `<details><summary>Konusu</summary><p>${esc(f.overview)}</p></details>` : '';
 const past = () => S.films.filter(open).reverse();
-const current = () => S.films.find(f => !open(f));
+const current = () => S.films.find(f => f.id === S.current && !open(f));   // sırayı sunucu belirler
 const appUrl = () => location.origin + location.pathname;
 const standalone = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -64,12 +71,13 @@ function facts(f) {
 }
 
 function countdown(f) {
-  const m = Math.ceil(Math.max(0, new Date(f.rateAt) - now()) / 6e4), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24;
-  return d ? `${d} gün ${h} saat` : h ? `${h} saat ${m % 60} dk` : `${m} dakika`;
+  const m = Math.ceil(Math.max(0, new Date(started(f) ? f.rateAt : f.startAt) - now()) / 6e4), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24;
+  return d ? `${d} gün${h ? ` ${h} saat` : ''}` : h ? `${h} saat ${m % 60} dk` : `${m} dakika`;
 }
 
 const filmTicket = f => ticket(`<div class="arch">${poster(f, 'hero')}</div>${facts(f)}`,
-  `<p><small>Sonuçlar</small>${day(f.rateAt)}, ${clock(f.rateAt)}</p><p><small>Kalan</small><span id="count">${countdown(f)}</span></p>`);
+  `<p><small>Yorumlama günü</small>${talkDay(f)}</p><p><small>Saat aralığı</small>${hours(f)}</p>`) +
+  (f.rateAt ? `<p class="hint soon">${started(f) ? 'Yorumlama başladı, bitmesine' : 'Yorumlamanın başlamasına'} <b id="count">${countdown(f)}</b> kaldı.</p>` : '');
 
 function results(f) {
   const rs = ratingsOf(f).sort((a, b) => b.score - a.score), m = mean(f);
@@ -80,7 +88,7 @@ function results(f) {
 
 function ratingForm(f) {
   const old = mine(f), late = open(f);
-  if (old && late) return '';
+  if (late ? old : !started(f) || f.id !== S.current) return '';
   const d = draft?.filmId === f.id ? draft : { score: old?.score ?? null, comment: old?.comment ?? '' };
   const mid = (CONFIG.scoreMin + CONFIG.scoreMax) / 2;
   const start = CONFIG.scoreMin + Math.round((mid - CONFIG.scoreMin) / CONFIG.scoreStep) * CONFIG.scoreStep;
@@ -91,7 +99,7 @@ function ratingForm(f) {
     <p class="hint" id="how">${d.score == null ? 'Halkayı parmağınla çevir, düğmelerle ince ayar yap.' : ''}</p>
     <textarea id="comment" name="comment" rows="2" maxlength="1000" aria-label="Yorumun, isteğe bağlı" placeholder="Birkaç kelime yaz…">${esc(d.comment)}</textarea>
     <button class="main">${old ? 'Değişikliği kaydet' : 'Bileti damgala'}</button>
-    <p class="hint">${late ? 'Sonuçlar açık. Kaydettikten sonra puanını değiştiremezsin.' : `${old ? 'Puanın kayıtlı. ' : ''}Sonuçlar açılana kadar puanını ve yorumunu yalnızca sen görürsün.`}</p>
+    <p class="hint">${late ? 'Yorumlama bitti. Kaydettikten sonra puanını değiştiremezsin.' : `${old ? 'Puanın kayıtlı. ' : ''}Yorumlama bitene kadar puanını ve yorumunu yalnızca sen görürsün.`}</p>
   </form>`;
 }
 
@@ -103,19 +111,22 @@ const filmRow = f => {
 /* ---------- ekranlar ---------- */
 function viewHome() {
   const cur = current(), last = past()[0];
-  const fresh = last && !last.old && now() - new Date(last.rateAt) < CONFIG.resultsHours * 36e5;
-  const f = fresh ? last : cur, other = fresh ? cur : last;
+  // Sıradaki film belliyse o öne geçer; değilse son filmin sonuçları kalır.
+  const f = cur || (last && !last.old ? last : null), other = cur && last;
+  const fresh = other && !other.old && now() - new Date(other.rateAt) < CONFIG.resultsHours * 36e5;
   const news = [...S.news].sort((a, b) => b.at.localeCompare(a.at))[0];
   if (!f) return `${head('Gişe henüz kapalı')}<main>${ticket(mascot + `<div><h2>${S.me.isMod ? 'Haftanın filmini ekle' : 'Sıradaki film bekleniyor'}</h2></div>`,
-    `<p>${S.me.isMod ? 'Film eklenince geri sayım başlar ve herkes puanını girebilir.' : 'Başkan filmi duyurunca bileti burada göreceksin.'}</p>`)}${S.me.isMod ? btn('film-form', 'Film ekle', 'main') : ''}${last ? `<section><h2>Son izlenen</h2>${filmRow(last)}</section>` : ''}${installCard()}</main>`;
+    `<p>${S.me.isMod ? 'Yorumlama günü belli değilse boş bırakıp sonra ekleyebilirsin.' : 'Başkan filmi duyurunca bileti burada göreceksin.'}</p>`)}${S.me.isMod ? btn('film-form', 'Film ekle', 'main') : ''}${last ? `<section><h2>Son izlenen</h2>${filmRow(last)}</section>` : ''}${installCard()}</main>`;
   const total = active().length, done = total - missing(f).length;
   return `${head(open(f) ? 'Ne düşündük?' : 'Haftanın bileti')}<main>
     ${open(f) ? results(f) : filmTicket(f)}
+    ${cur ? '' : S.me.isMod ? btn('film-form', 'Sıradaki filmi ekle', 'main') : '<p class="hint">Sıradaki film henüz belli değil.</p>'}
+    ${fresh ? `<section><h2>Sonuçlar açıldı</h2>${filmRow(other)}</section>` : ''}
     ${f.note ? `<p class="note">${esc(f.note)}</p>` : ''}${plot(f)}
     ${ratingForm(f)}
-    ${open(f) ? '' : `<section class="who"><h2>${done === total ? 'Herkes puan verdi' : `${total} kişiden ${done} kişi puan verdi`}</h2><ul class="people">${active().map(m => `<li class="${(S.rated[f.id] || []).includes(m.id) ? 'on' : ''}">${avatar(m)}${esc(m.name)}</li>`).join('')}</ul></section>`}
+    ${open(f) || !started(f) ? '' : `<section class="who"><h2>${done === total ? 'Herkes puan verdi' : `${total} kişiden ${done} kişi puan verdi`}</h2><ul class="people">${active().map(m => `<li class="${(S.rated[f.id] || []).includes(m.id) ? 'on' : ''}">${avatar(m)}${esc(m.name)}</li>`).join('')}</ul></section>`}
     ${news ? `<section class="news"><h2>Son duyuru</h2><p>${esc(news.text)}</p><small>${day(news.at)}</small></section>` : ''}
-    ${other ? `<section><h2>${fresh ? 'Sıradaki film' : 'Geçen film'}</h2>${filmRow(other)}</section>` : ''}
+    ${other && !fresh ? `<section><h2>Geçen film</h2>${filmRow(other)}</section>` : ''}
     ${installCard()}</main>`;
 }
 
@@ -178,7 +189,8 @@ const stats = list => `<dl class="stats">${list.map(([k, v]) => `<div><dt>${k}</
 function viewGroup() {
   const [last, ...older] = [...S.news].sort((a, b) => b.at.localeCompare(a.at));
   const people = active().sort((a, b) => (b.id === S.me.id) - (a.id === S.me.id) || a.name.localeCompare(b.name, 'tr'));
-  const seen = past(), means = seen.map(mean).filter(m => m != null), cur = current();
+  const seen = past(), means = seen.map(mean).filter(m => m != null);
+  const cur = [current()].find(f => f && started(f));   // yorumlama başlamadan kimse beklenmez
   const voted = m => cur && (S.rated[cur.id] || []).includes(m.id);
   const del = n => S.me.isMod ? btn('del-news', 'Sil', 'quiet', `data-id="${n.id}"`) : '';
   return `${head('Grup')}<main>
@@ -203,7 +215,7 @@ function viewProfile(id = S.me.id) {
   return `${head(own ? 'Profilin' : 'Profil', own ? '' : link)}<main>
     ${ticket(`${avatar(m)}<div><h2 class="xl">${esc(m.name)}</h2><p>${m.isMod ? 'Başkan' : m.active ? 'Üye' : 'Eski üye'}</p>${best ? `<p>En yüksek puanı: ${esc(best.f.title)}</p>` : ''}</div>`,
       stats([['Puanladığı', `${v.length} film`], ['Ortalaması', v.length ? avg(v.reduce((t, x) => t + x.r.score, 0) / v.length) : '–'], ['Topladığı', `${n} yıldız`]]), 'who-is')}
-    ${secret ? `<section><h2>Bu hafta</h2><ul class="rows">${film({ f: cur, r: secret }, 'Sonuçlar açılana kadar yalnızca sen görürsün')}</ul></section>` : ''}
+    ${secret ? `<section><h2>Bu hafta</h2><ul class="rows">${film({ f: cur, r: secret }, 'Yorumlama bitene kadar yalnızca sen görürsün')}</ul></section>` : ''}
     <section><h2>${own ? 'İzlediklerin' : 'İzledikleri'}</h2>${v.length ? `<ul class="rows">${v.map(x => film(x)).join('')}</ul>` : `<p class="sub">${own ? 'Puan verdiğin filmler, sonuçları açılınca burada birikir.' : 'Sonuçları açılan bir filme henüz puan vermedi.'}</p>`}</section>
     ${own ? `<section><h2>Hesabın</h2><ul class="rows">${[['name-form', 'Adını değiştir'], ['bg-form', 'Arka plan rengini değiştir']].map(([k, t]) => `<li><button type="button" data-act="${k}"><span class="t">${t}</span>${icon('ileri')}</button></li>`).join('')}<li><button type="button" data-act="logout"><span class="t">Çıkış yap</span>${icon('ileri')}</button></li></ul>${VERSION ? `<p class="hint">Sürüm ${VERSION}</p>` : ''}</section>` : S.me.isMod && !m.isMod && m.active ? btn('member', 'Üyeyi yönet', '', `data-id="${esc(id)}"`) : ''}</main>`;
 }
@@ -212,20 +224,20 @@ const row = (act, title, sub = '', id = '', lead = '') => `<li><button type="but
 
 function viewManage() {
   if (!S.me.isMod) return viewHome();
-  const [cur, ...queue] = S.films.filter(f => !open(f)), last = past()[0];
-  const wait = cur ? missing(cur) : [], total = active().length;
+  const cur = current(), queue = S.films.filter(f => !open(f) && f !== cur), last = past()[0], on = cur && started(cur);
+  const wait = on ? missing(cur) : [], total = active().length;
   const people = active().sort((a, b) => b.isMod - a.isMod || a.name.localeCompare(b.name, 'tr'));
   return `${head('Yönet')}<main>
     <div class="acts big3">${btn('film-form', 'Film ekle', 'main')}${btn('star-form', 'Yıldız ver')}${btn('news-form', 'Duyuru yaz')}</div>
     <section><div class="sec"><h2>Bu hafta</h2>${cur ? btn('film-form', 'Filmi düzenle', 'quiet', `data-id="${cur.id}"`) : ''}</div>
-      ${cur ? `${ticket(`<div class="arch small">${poster(cur, 'mini')}</div><div><h2>${esc(cur.title)}</h2><p>Sonuçlar ${when(cur.rateAt)}</p></div>`,
-        stats([['Kalan', `<span id="count">${countdown(cur)}</span>`], ['Puan veren', `${total - wait.length} kişi`], ['Beklenen', `${wait.length} kişi`]]))}
-      <p class="wait">${wait.length ? `<small>Puanı beklenenler</small>${wait.map(m => esc(m.name)).join(', ')}` : 'Herkes puanını verdi.'}</p>`
-      : '<p>Yayında film yok. Film eklediğinde geri sayım başlar.</p>'}</section>
-    <section><h2>Sıradaki filmler</h2>${queue.length ? `<p class="sub">Üyeler bu filmleri henüz görmüyor.</p><ul class="rows">${queue.map(f => row('film-form', esc(f.title), `Sonuçlar ${when(f.rateAt)}`, f.id, `<span class="thumb">${poster(f, 'mini')}</span>`)).join('')}</ul>` : '<p class="sub">Sırada başka film yok. Önümüzdeki haftaların filmlerini şimdiden ekleyebilirsin.</p>'}</section>
+      ${cur ? `${ticket(`<div class="arch small">${poster(cur, 'mini')}</div><div><h2>${esc(cur.title)}</h2><p>${talkDay(cur) === UNKNOWN ? 'Yorumlama günü belli değil' : talkDay(cur)}</p>${dayOf(cur) ? `<p>${cur.rateAt ? hours(cur) : 'Saati belli değil'}</p>` : ''}</div>`,
+        stats(on ? [['Bitmesine', `<span id="count">${countdown(cur)}</span>`], ['Puan veren', `${total - wait.length} kişi`], ['Beklenen', `${wait.length} kişi`]] : [['Yorumlamanın başlamasına', cur.rateAt ? `<span id="count">${countdown(cur)}</span>` : UNKNOWN]]))}
+      ${on ? `<p class="wait">${wait.length ? `<small>Puanı beklenenler</small>${wait.map(m => esc(m.name)).join(', ')}` : 'Herkes puanını verdi.'}</p>` : ''}`
+      : '<p>Yayında film yok. Film eklediğinde burada görünür.</p>'}</section>
+    <section><h2>Sıradaki filmler</h2>${queue.length ? `<p class="sub">Haftanın filminin yorumlaması bitince ilk sıradaki öne geçer. O zamana kadar üyeler bunları görmez.</p><ul class="rows">${queue.map(f => row('film-form', esc(f.title), dayOf(f) ? slot(f) : 'Yorumlama günü belli değil', f.id, `<span class="thumb">${poster(f, 'mini')}</span>`)).join('')}</ul>` : '<p class="sub">Sırada başka film yok. Önümüzdeki haftaların filmlerini şimdiden ekleyebilirsin.</p>'}</section>
     <section><div class="sec"><h2>Eski filmler</h2>${btn('old-form', 'Eski film ekle', 'quiet')}</div><p class="sub">Uygulamadan önce izlediğiniz filmleri ve üyelerin verdiği puanları buradan gir. ${S.films.some(f => f.old) ? `Şimdiye kadar ${S.films.filter(f => f.old).length} film eklendi; düzeltmek için arşivden filmi aç.` : ''}</p></section>
     <section><h2>WhatsApp'ta paylaş</h2><p class="sub">Metin hazır açılır, sen grubu seçip gönderirsin.</p><ul class="rows">
-      ${cur ? row('share-film', 'Haftanın filmi', esc(cur.title)) + (wait.length ? row('share-remind', 'Puan hatırlatması', `${wait.length} kişi bekleniyor`) : '') : ''}${last ? row('share-results', 'Son sonuçlar', esc(last.title), last.id) : ''}${row('share-invite', 'Gruba davet', 'Davet linkini gruba gönder')}</ul></section>
+      ${cur ? row('share-film', 'Haftanın filmi', esc(cur.title)) + (wait.length && on ? row('share-remind', 'Puan hatırlatması', `${wait.length} kişi bekleniyor`) : '') : ''}${last ? row('share-results', 'Son sonuçlar', esc(last.title), last.id) : ''}${row('share-invite', 'Gruba davet', 'Davet linkini gruba gönder')}</ul></section>
     <section><div class="sec"><h2>Üyeler</h2>${btn('add-form', 'Üye ekle', 'quiet')}</div><div class="invite"><p><small>Davet kodu</small><strong class="code">${esc(S.inviteCode)}</strong></p>${btn('renew-code', 'Yenile', 'quiet')}</div>
       <ul class="rows">${people.map(m => m.isMod ? `<li class="still">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong><small>Başkan</small></span></li>` : row('member', esc(m.name), '', m.id, avatar(m))).join('')}</ul></section></main>`;
 }
@@ -266,7 +278,7 @@ async function refresh() { S = await store.load(); shown = digest(S); render(); 
 // Başkalarının değişikliklerini arka planda alır; yazı yazan ya da pencere açan kişiyi bölmez.
 // force: sonuçlar açıldı; şimdi yenilenemezse birkaç saniye sonra tekrar denenir.
 async function quiet(force) {
-  const later = () => { if (force) revealAt = new Date(0); };
+  const later = () => { if (force) revealAt = 1; };
   if (!S) return;
   if (turning || document.hidden || sheet.open || document.activeElement?.matches('input:not([type=range]),textarea,select')) return later();
   try {
@@ -295,8 +307,8 @@ function render() {
   if (moved && toTop === '#arsiv' && toTop === location.hash) query = '';
   app.innerHTML = (id && key === 'film' ? viewFilm(id) : routes[key](id)) +
     `<nav aria-label="Bölümler">${tabs.map(([k, l]) => `<a href="#${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span></a>`).join('')}</nav>`;
-  const cur = current();
-  revealAt = cur ? new Date(cur.rateAt) : null;
+  const next = S.films.flatMap(f => [f.startAt, f.rateAt]).map(t => t && +new Date(t)).filter(t => t > now());
+  revealAt = next.length ? Math.min(...next) : null;
   if (moved) { scrollTo(0, toTop === location.hash ? 0 : spots.get(location.hash) || 0); lastRoute = location.hash; toTop = ''; }
 }
 
@@ -382,14 +394,14 @@ const extraFields = f => `${field('director', 'Yönetmen', 'maxlength="120"', f?
 function filmForm(id) {
   if (S.films.find(f => f.id === id)?.old) return oldForm(id);
   picked = ''; searchNo++; clearTimeout(searchTimer);
-  const f = S.films.find(f => f.id === id), last = S.films.filter(f => !f.old).at(-1);
-  let d = f ? new Date(f.rateAt) : last ? new Date(last.rateAt) : new Date();
-  if (!f) { if (!last) d.setHours(21, 0, 0, 0); do d.setDate(d.getDate() + 7); while (d <= new Date()); }
-  const locked = f && open(f);
+  const f = S.films.find(f => f.id === id), locked = f && open(f), off = locked ? 'disabled' : '';
+  const date = f && dayOf(f) ? localInput(new Date(dayOf(f))).slice(0, 10) : '', today = localInput(new Date()).slice(0, 10), time = t => t ? localInput(new Date(t)).slice(11) : '';
   openSheet(f ? 'Filmi düzenle' : 'Film ekle', `<form data-form="film" data-id="${f?.id || ''}">
     ${store.searchFilms ? `${field('search', 'Filmi ara', 'type="search" autocomplete="off" placeholder="Türkçe veya orijinal adı"')}<div id="found" aria-live="polite"></div>` : ''}
     ${field('title', 'Film adı', 'required maxlength="120"', f?.title)}
-    ${field('rateAt', 'Sonuçlar ne zaman açılsın?', `type="datetime-local" required ${locked ? 'disabled' : ''}`, localInput(d))}
+    ${field('day', 'Yorumlama günü <small>(isteğe bağlı)</small>', `type="date" ${locked ? '' : `min="${date && date < today ? date : today}"`} ${off}`, date)}
+    <div class="two"><div>${field('start', 'Başlangıç saati', `type="time" ${off}`, time(f?.startAt))}</div><div>${field('end', 'Bitiş saati', `type="time" ${off}`, time(f?.rateAt))}</div></div>
+    <p class="hint left">${locked ? 'Yorumlaması bittiği için zamanı değiştirilemez.' : 'Belli değilse boş bırak, sonra Filmi düzenle ile eklersin. Bitiş saatinde sonuçlar açılır.'}</p>
     ${extraFields(f)}
     <button class="main">Kaydet</button>${f ? btn('del-film', 'Filmi sil', 'danger', `data-id="${f.id}"`) : ''}</form>`);
 }
@@ -403,8 +415,8 @@ function offerShare(title, text) {
   openSheet(title, `<p>Gruba da haber vermek ister misin?</p><div class="acts">${btn('share-pending', "WhatsApp'ta paylaş", 'main')}${btn('close', 'Şimdi değil')}</div>`);
 }
 const texts = {
-  film: f => `🎬 Bu haftanın filmi: *${f.title}*${f.year ? ` (${f.year})` : ''}${f.director ? `\nYönetmen: ${f.director}` : ''}${f.genre ? `\nTür: ${f.genre}` : ''}${imdb(f) ? `\n${imdb(f)}` : ''}${f.note ? `\n\n${f.note}` : ''}\n\nPuanlama: ${when(f.rateAt)}\n${appUrl()}`,
-  remind: f => { const m = missing(f); return m.length ? `⏰ *${f.title}* için puan vermeyenler: ${m.map(x => x.name).join(', ')}\n\nSonuçlar ${when(f.rateAt)} açılıyor.\n${appUrl()}` : `✅ *${f.title}* için herkes puan verdi. Sonuçlar ${when(f.rateAt)} açılıyor.`; },
+  film: f => `🎬 Bu haftanın filmi: *${f.title}*${f.year ? ` (${f.year})` : ''}${f.director ? `\nYönetmen: ${f.director}` : ''}${f.genre ? `\nTür: ${f.genre}` : ''}${imdb(f) ? `\n${imdb(f)}` : ''}${f.note ? `\n\n${f.note}` : ''}\n\nYorumlama: ${slot(f)}\n${appUrl()}`,
+  remind: f => { const m = missing(f); return m.length ? `⏰ *${f.title}* için puan vermeyenler: ${m.map(x => x.name).join(', ')}\n\nYorumlama bitişi: ${when(f.rateAt)}\n${appUrl()}` : `✅ *${f.title}* için herkes puan verdi. Sonuçların açılacağı saat: ${when(f.rateAt)}`; },
   results: f => { const m = mean(f); return `🍿 *${f.title}*${m == null ? '\nBu filme puan verilmedi.' : `\nGrubun puanı: *${avg(m)}*\n\n${ratingsOf(f).sort((a, b) => b.score - a.score).map(r => `${name(r.memberId)}: ${num(r.score)}`).join('\n')}`}\n\nYorumlar: ${appUrl()}`; },
   invite: () => `🎟️ *${CONFIG.groupName}* uygulaması hazır!\nLinke dokun, adını ve soyadını yaz, profilin açılsın:\n${appUrl()}?davet=${encodeURIComponent(S.inviteCode)}`,
 };
@@ -454,6 +466,16 @@ async function filmData(d, el) {
   return { old, data: { id, title: d.title, director: d.director, year: +d.year, minutes: +d.minutes, note: d.note, genre: d.genre, overview: d.overview, imdbId: d.imdbId, imdbRating: +d.imdbRating, poster } };
 }
 
+// Formdaki gün ve saatler: hepsi boş olabilir ya da yalnızca gün yazılabilir.
+function talkTime({ day, start, end }) {
+  if (!start !== !end) throw Error('Başlangıç ve bitiş saatini birlikte yaz ya da ikisini de boş bırak.');
+  if (start && !day) throw Error('Saat yazdın, yorumlama gününü de seç.');
+  if (!start) return { startAt: null, rateAt: null, day: day || null };
+  const a = new Date(`${day}T${start}`), b = new Date(`${day}T${end}`);
+  if (b <= a) b.setDate(b.getDate() + 1);   // gece yarısını geçen aralık
+  return { startAt: a.toISOString(), rateAt: b.toISOString(), day: null };
+}
+
 const forms = {
   login: async d => {
     const code = d.code?.trim() || invite();
@@ -470,7 +492,7 @@ const forms = {
   },
   film: async (d, el) => {
     const { old, data } = await filmData(d, el);
-    await store.saveFilm({ ...data, rateAt: d.rateAt ?? old.rateAt });
+    await store.saveFilm({ ...data, ...(old && open(old) ? { startAt: old.startAt, rateAt: old.rateAt, day: old.day } : talkTime(d)) });
     await done('Film kaydedildi.');
   },
   oldFilm: async (d, el, by) => {
@@ -605,7 +627,7 @@ setInterval(() => {
   if (!revealAt) return;
   if (revealAt <= now()) { revealAt = null; quiet(true); return; }
   const c = $('#count'), f = current();
-  if (c && f) c.innerHTML = countdown(f);
+  if (c && f?.rateAt) c.innerHTML = countdown(f);
 }, 5000);
 // Uygulama arka plandan dönünce güncel veriyi al.
 document.addEventListener('visibilitychange', () => { quiet(); });

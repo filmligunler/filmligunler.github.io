@@ -5,6 +5,7 @@ export const avg = n => n.toLocaleString('tr-TR', { minimumFractionDigits: 1, ma
 // Bu yıldan önceki tarihlerde yıl da yazılır.
 export const day = iso => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 export const clock = iso => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+export const weekday = iso => new Date(iso).toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
 export const when = iso => new Date(iso).toLocaleString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 export const localInput = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 

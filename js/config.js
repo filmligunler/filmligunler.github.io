@@ -10,5 +10,5 @@ export const CONFIG = {
   scoreMax: 10,
   scoreStep: 0.1,        // 7,3 gibi puanlar; 0.5 yaparsan yalnızca buçuklu, 1 yaparsan tam puan
   imdbBeforeResults: true, // false yaparsan IMDb puanı sonuçlar açılana kadar gizlenir
-  resultsHours: 24,      // sonuçlar açılınca ana sayfada kaç saat önde kalsın
+  resultsHours: 24,      // biten filmin sonuçları ana sayfada kaç saat üst sırada dursun
 };
