@@ -78,6 +78,7 @@ button.danger{background:none;box-shadow:inset 0 0 0 1.5px var(--rose)}
 .people{display:flex;flex-wrap:wrap;gap:8px}.people li{display:flex;align-items:center;gap:7px;padding:4px 13px 4px 4px;border-radius:20px;border:1.5px solid var(--rose);color:var(--dim);font-size:15px}.people .av{width:30px;height:30px;font-size:15px}.people li:not(.on) .av{opacity:.55}
 .people .on{background:var(--pink);border-color:var(--pink);color:var(--wine)}
 .who{text-align:center}.who h2{font-size:17px}.who .people{justify-content:center}
+button.all{width:100%;margin-top:14px}.sub.mid{text-align:center}
 .votes{margin-top:16px}.votes .n{font-size:22px}.votes .gap{width:18px;flex:none}
 .comment{font-size:17px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
 .av{width:48px;height:48px;overflow:hidden;border-radius:50%;background:var(--pink);color:var(--wine);display:grid;place-items:center;flex:none;font-style:normal}

@@ -203,8 +203,6 @@ function viewGroup() {
   const [last, ...older] = [...S.news].sort((a, b) => b.at.localeCompare(a.at));
   const people = active().sort((a, b) => (b.id === S.me.id) - (a.id === S.me.id) || a.name.localeCompare(b.name, 'tr'));
   const seen = past(), means = seen.map(mean).filter(m => m != null);
-  const cur = current();
-  const voted = m => cur && (S.rated[cur.id] || []).includes(m.id);
   const del = n => S.me.isMod ? btn('del-news', 'Sil', 'quiet', `data-id="${n.id}"`) : '';
   return `${head('Grup')}<main>
     ${ticket(`<img class="logo" src="icons/logo.png" width="120" height="120" alt=""><div><h2>${esc(CONFIG.groupName)}</h2><p>${people.length} üye</p><p>Başkan: ${esc(people.filter(m => m.isMod).map(m => m.name).join(', '))}</p></div>`,
@@ -212,24 +210,30 @@ function viewGroup() {
     <section><div class="sec"><h2>Duyurular</h2>${S.me.isMod ? btn('news-form', 'Duyuru yaz', 'quiet') : ''}</div>
       ${last ? `<div class="news"><p>${esc(last.text)}</p><div class="sec"><small>${day(last.at)}</small>${del(last)}</div></div>` : '<p>Henüz duyuru yok.</p>'}
       ${older.length ? `<details class="plain"><summary>Önceki duyurular (${older.length})</summary><ul class="log">${older.map(n => `<li><div><p>${esc(n.text)}</p><small>${day(n.at)}</small></div>${del(n)}</li>`).join('')}</ul></details>` : ''}</section>
-    <section><h2>Üyeler</h2>${cur ? `<p class="sub">${people.every(voted) ? 'Bu hafta herkes puan verdi.' : `Bu hafta ${people.filter(voted).length} kişi puan verdi, ${people.length - people.filter(voted).length} kişi bekleniyor.`}</p>` : ''}
-      <ul class="rows">${people.map(m => `<li><a href="#profil/${esc(m.id)}">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong><small>${[m.id === S.me.id && 'sen', m.isMod && 'başkan', cur && (voted(m) ? 'puan verdi' : 'puanı bekleniyor')].filter(Boolean).join(', ').replace(/^./, c => c.toLocaleUpperCase('tr'))}</small></span>${starsOf(m.id) ? `<span class="n" role="img" aria-label="${starsOf(m.id)} yıldız">${starsOf(m.id)}${icon('yildiz')}</span>` : ''}${icon('ileri')}</a></li>`).join('')}</ul></section>
+    <section><h2>Üyeler</h2>
+      <ul class="rows">${people.map(m => `<li><a href="#profil/${esc(m.id)}">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong>${m.id === S.me.id || m.isMod ? `<small>${[m.id === S.me.id && 'sen', m.isMod && 'başkan'].filter(Boolean).join(', ').replace(/^./, c => c.toLocaleUpperCase('tr'))}</small>` : ''}</span>${icon('ileri')}</a></li>`).join('')}</ul></section>
     ${installCard()}
     <section class="credit"><a href="https://www.themoviedb.org/" target="_blank" rel="noopener"><img src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB" width="92" loading="lazy"></a><p>Film bilgileri ve afişler TMDB'den, IMDb puanları OMDb'den alınır. This product uses the TMDB API but is not endorsed or certified by TMDB.</p></section>
     ${store.isDemo ? `<section class="demo"><h2>Deneme sürümü</h2><p>Buradaki kişiler, puanlar ve yorumlar örnektir. Yaptığın değişiklikler yalnızca bu cihazda kalır.</p>${btn('reset-demo', 'Örnek verileri sıfırla')}</section>` : ''}</main>`;
 }
 
+const RECENT = 5;           // profilde görünen son film sayısı, kalanı "Tümünü gör" sayfasında
+const votedFilm = ({ f, r }, note = '') => `<li><a href="#film/${esc(f.id)}"><span class="thumb">${poster(f, 'mini')}</span><span class="t"><strong>${esc(f.title)}</strong><small>${note || day(f.rateAt)}</small>${r.comment ? `<span class="say">${esc(r.comment)}</span>` : ''}</span><span class="n">${num(r.score)}</span></a></li>`;
+function viewSeen(id = S.me.id) {
+  const m = S.members.find(m => m.id === id), own = id === S.me.id, v = votesOf(id);
+  return `${head(own ? 'İzlediklerin' : 'İzledikleri', `<a class="back" href="#profil${own ? '' : `/${esc(id)}`}">${icon('geri')}Profil</a>`)}<main>
+    ${m ? `<p class="sub mid">${own ? '' : `${esc(m.name)}, `}${v.length} film</p><ul class="rows">${v.map(x => votedFilm(x)).join('')}</ul>` : ''}</main>`;
+}
 function viewProfile(id = S.me.id) {
   const m = S.members.find(m => m.id === id), own = id === S.me.id, link = `<a class="back" href="#grup">${icon('geri')}Grup</a>`;
   if (!m) return `${head('Üye bulunamadı', link)}<main></main>`;
   const v = votesOf(id), cur = current(), secret = own && cur && mine(cur);
   const best = v.reduce((a, x) => !a || x.r.score > a.r.score ? x : a, null), n = starsOf(id);
-  const film = ({ f, r }, note = '') => `<li><a href="#film/${esc(f.id)}"><span class="thumb">${poster(f, 'mini')}</span><span class="t"><strong>${esc(f.title)}</strong><small>${note || day(f.rateAt)}</small>${r.comment ? `<span class="say">${esc(r.comment)}</span>` : ''}</span><span class="n">${num(r.score)}</span></a></li>`;
   return `${head(own ? 'Profilin' : 'Profil', own ? '' : link)}<main>
     ${ticket(`${avatar(m)}<div><h2 class="xl">${esc(m.name)}</h2><p>${m.isMod ? 'Başkan' : m.active ? 'Üye' : 'Eski üye'}</p>${best ? `<p>En yüksek puanı: ${esc(best.f.title)}</p>` : ''}</div>`,
       stats([['Puanladığı', `${v.length} film`], ['Ortalaması', v.length ? avg(v.reduce((t, x) => t + x.r.score, 0) / v.length) : '–'], ['Topladığı', `${n} yıldız`]]), 'who-is')}
-    ${secret ? `<section><h2>Bu hafta</h2><ul class="rows">${film({ f: cur, r: secret }, open(cur) ? 'Yorumlaması sürüyor' : 'Yorumlama başlayana kadar yalnızca sen görürsün')}</ul></section>` : ''}
-    <section><h2>${own ? 'İzlediklerin' : 'İzledikleri'}</h2>${v.length ? `<ul class="rows">${v.map(x => film(x)).join('')}</ul>` : `<p class="sub">${own ? 'Puan verdiğin filmler, sonuçları açılınca burada birikir.' : 'Sonuçları açılan bir filme henüz puan vermedi.'}</p>`}</section>
+    ${secret ? `<section><h2>Bu hafta</h2><ul class="rows">${votedFilm({ f: cur, r: secret }, open(cur) ? 'Yorumlaması sürüyor' : 'Yorumlama başlayana kadar yalnızca sen görürsün')}</ul></section>` : ''}
+    <section><h2>${own ? 'İzlediklerin' : 'İzledikleri'}</h2>${v.length ? `<ul class="rows">${v.slice(0, RECENT).map(x => votedFilm(x)).join('')}</ul>${v.length > RECENT ? btn('seen', 'Tümünü gör', 'all', `data-id="${esc(id)}"`) : ''}` : `<p class="sub">${own ? 'Puan verdiğin filmler, sonuçları açılınca burada birikir.' : 'Sonuçları açılan bir filme henüz puan vermedi.'}</p>`}</section>
     ${own ? `<section><h2>Hesabın</h2><ul class="rows">${[['name-form', 'Adını değiştir'], ['bg-form', 'Arka plan rengini değiştir']].map(([k, t]) => `<li><button type="button" data-act="${k}"><span class="t">${t}</span>${icon('ileri')}</button></li>`).join('')}<li><button type="button" data-act="logout"><span class="t">Çıkış yap</span>${icon('ileri')}</button></li></ul>${VERSION ? `<p class="hint">Sürüm ${VERSION}</p>` : ''}</section>` : S.me.isMod && !m.isMod && m.active ? btn('member', 'Üyeyi yönet', '', `data-id="${esc(id)}"`) : ''}</main>`;
 }
 
@@ -277,7 +281,7 @@ const field = (id, label, attrs = '', value = '') => `<label for="f-${id}">${lab
 const nameField = (value = '') => field('name', 'Ad soyad', 'required maxlength="25" class="low" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"', value);
 
 /* ---------- çizim ---------- */
-const routes = { film: viewHome, arsiv: viewArchive, yildiz: viewStars, grup: viewGroup, profil: viewProfile, yonet: viewManage };
+const routes = { film: viewHome, arsiv: viewArchive, yildiz: viewStars, grup: viewGroup, profil: viewProfile, izlenen: viewSeen, yonet: viewManage };
 let lastRoute = null;
 // Geri dönülen sayfa kalınan yerden açılır; alttaki bölümlere ya da bir bağlantıya dokununca en üstten.
 const spots = new Map();
@@ -455,6 +459,7 @@ const acts = {
   'del-film': id => ask('Film silinsin mi?', 'Filme verilen bütün puanlar ve yorumlar da silinir. Bu işlem geri alınamaz.', 'Filmi sil', async () => { await store.deleteFilm(id); location.hash = 'yonet'; await done('Film silindi.'); }),
   'star-form': () => openSheet('Yıldız ver', `<form data-form="star"><label for="f-memberId">Kime?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>${field('reason', 'Sebebi (isteğe bağlı)', 'maxlength="140"')}<button class="main">Yıldızı ver</button></form>`),
   stars: starSheet,
+  seen: id => { location.hash = `izlenen/${id}`; },
   'unstar-form': () => openSheet('Yıldız sil', `<form data-form="unstar"><label for="f-memberId">Kimden?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().filter(m => starsOf(m.id)).map(m => `<option value="${esc(m.id)}">${esc(m.name)} (${starsOf(m.id)} yıldız)</option>`).join('')}</select>${field('reason', 'Sebebi (isteğe bağlı)', 'maxlength="140"')}<button class="main">Yıldızı sil</button></form>`),
   comment: key => { const [film, id] = key.split('/'); commentSheet(S.films.find(f => f.id === film), id); },
   'news-form': () => openSheet('Duyuru yaz', `<form data-form="news"><label for="f-text">Duyuru</label><textarea id="f-text" name="text" rows="4" required maxlength="1000"></textarea><button class="main">Yayınla</button></form>`),
