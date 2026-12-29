@@ -16,7 +16,7 @@ a{color:inherit;text-decoration:none}
 background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 86 58'%3E%3Cpath d='M0 0h21.5v36.5A21.5 21.5 0 0 1 0 58zM86 0H64.5v36.5A21.5 21.5 0 0 0 86 58z' fill='%23fff6ea'/%3E%3Cpath d='M21.3 0h43.4v36.5a21.7 21.5 0 0 1-43.4 0z' fill='%23cf3a48'/%3E%3C/svg%3E") 50% 0/86px 58px repeat-x}
 header{padding:18px var(--g) 0;position:relative}
 .back{display:inline-flex;align-items:center;min-height:44px;color:var(--wine);margin:-8px 0 0 -6px}
-main{padding:14px var(--g) calc(104px + env(safe-area-inset-bottom));display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+main{padding:14px var(--g) calc(122px + env(safe-area-inset-bottom));display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
 
 .poster{position:relative;overflow:hidden;aspect-ratio:2/3;flex:none}
 .poster svg,.poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.poster b{display:none}
@@ -98,7 +98,6 @@ button.all{width:100%;margin-top:14px}.sub.mid{text-align:center}
 .invite{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--pink);border-radius:24px;padding:12px 20px;margin-bottom:8px}.invite small{display:block;color:#7d3f4b}.invite .code{letter-spacing:.08em}
 .rows .say{font-size:15px;line-height:1.35;margin-top:2px}.rows a .n{align-self:center}
 .who-is .up{padding:22px 20px 12px;align-items:center}.who-is .up .av{width:104px;height:104px;font-size:36px;background:var(--cream)}
-@media(max-width:359px){nav a{font-size:12px}}
 /* aşağı çekince inen patlamış mısır */
 #ptr{position:fixed;z-index:7;left:50%;top:calc(env(safe-area-inset-top) - 62px);display:flex;align-items:center;gap:10px;padding:4px 18px 4px 4px;border-radius:30px;background:#fffbf5;color:var(--wine);font-size:15px;white-space:nowrap;box-shadow:0 2px 10px #64273347;pointer-events:none;visibility:hidden;transform:translate(-50%,0);transition:transform .25s,visibility .25s}
 #ptr img{display:block;width:50px;height:50px;flex:none}#ptr.drag,#ptr.spin{visibility:visible}#ptr.drag{transition:none}#ptr.ready{color:var(--red)}#ptr.spin img{animation:don .8s linear infinite}@keyframes don{to{transform:rotate(1turn)}}
@@ -109,16 +108,22 @@ button.all{width:100%;margin-top:14px}.sub.mid{text-align:center}
 .welcome{text-align:center;padding-bottom:40px;gap:10px}.welcome h2{font-size:27px;color:var(--wine);margin-bottom:8px}.welcome form{display:grid}.welcome .main{margin-top:20px}.welcome .big-av{order:-3}.welcome h2{order:-2}.welcome form p{order:-1;text-wrap:balance}
 .auth h1{padding-top:26px}.auth h1 img{display:block;margin:0 auto}.auth main{padding-top:22px;padding-bottom:40px}
 
-nav{position:fixed;inset:auto 0 0;z-index:5;background:var(--cream);border-top:1px solid var(--pink);display:flex;padding:0 calc(var(--g) - 16px) env(safe-area-inset-bottom)}
-nav a{flex:1;display:grid;justify-items:center;align-content:end;gap:3px;min-height:64px;padding-bottom:9px;font-size:13px;color:var(--dim)}
-nav img{width:66px;height:66px;margin-top:-20px;border-radius:50%;background:#fffaf0;border:3px solid var(--cream);box-shadow:0 0 0 1.5px var(--pink)}nav [aria-current] img{box-shadow:0 0 0 2px var(--red)}
+/* Alt bar: pembe zemin seçili düğmeye kayar (--i). Ortadaki logo 1,4 düğme genişliğinde, toplam 5,4. */
+nav{position:fixed;z-index:5;left:max(14px,calc(50vw - 230px));right:max(14px,calc(50vw - 230px));bottom:max(14px,calc(env(safe-area-inset-bottom) - 6px));display:flex;padding:0 6px;border-radius:33px;background:#fffbf5;box-shadow:0 4px 18px #64273333}
+nav:before{content:"";position:absolute;left:6px;top:6px;width:calc((100% - 12px)/5.4);height:52px;border-radius:26px;background:var(--pink);transform:translateX(calc((var(--i) + clamp(0,var(--i) - 2,1)*.4)*100%));transition:transform .5s cubic-bezier(.35,1.25,.45,1),opacity .25s}
+nav.mid:before{transform:translateX(220%) scale(.6)}nav.none:before{opacity:0}
+nav a{flex:1;min-width:0;position:relative;display:grid;place-items:center;height:64px;color:var(--dim);-webkit-tap-highlight-color:#0000}nav a:nth-child(3){flex:1.4}
+nav .i,nav span,nav img{transition:transform .4s cubic-bezier(.3,1.35,.5,1),opacity .25s,box-shadow .25s,fill .25s}
+nav span{position:absolute;font-size:12px;white-space:nowrap;opacity:0;transform:translateY(20px) scale(.8)}
+nav [aria-current]{color:var(--red)}nav [aria-current] .i{transform:translateY(-8px);fill:#fffbf5}nav [aria-current] span{opacity:1;transform:translateY(13px)}
+nav img{width:66px;height:66px;margin-top:-22px;border-radius:50%;background:#fffaf0;box-shadow:0 0 0 3px #fffbf5,0 3px 10px #64273333}nav [aria-current] img{transform:translateY(-3px) scale(1.06);box-shadow:0 0 0 3px var(--red),0 5px 14px #64273340}
+@media(prefers-reduced-motion:reduce){nav:before,nav *{transition:none!important}}
 .manage{position:absolute;right:calc(var(--g) - 10px);top:14px;min-width:48px;min-height:48px;display:grid;justify-items:center;align-content:center;gap:1px;font-size:12px;color:var(--red)}
-nav [aria-current]{color:var(--red)}nav [aria-current] .i{fill:var(--pink)}
 dialog{border:0;padding:20px 20px calc(24px + env(safe-area-inset-bottom));margin:auto auto 0;width:100%;max-width:520px;max-height:92dvh;overflow:auto;border-radius:28px 28px 0 0;background:var(--cream);color:var(--ink)}
 dialog::backdrop{background:#64273380}
 .sheet-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px}.sheet-head h2{font-size:26px;margin:0}
 @media(min-width:700px){dialog{margin:auto;border-radius:28px}}
-#toast{position:fixed;z-index:20;left:50%;bottom:calc(82px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 36px);background:var(--ink);color:var(--cream);padding:12px 20px;border-radius:24px;visibility:hidden}
+#toast{position:fixed;z-index:20;left:50%;bottom:calc(110px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 36px);background:var(--ink);color:var(--cream);padding:12px 20px;border-radius:24px;visibility:hidden}
 #toast.on{visibility:visible}
 body:has(.auth) #toast{bottom:calc(20px + env(safe-area-inset-bottom))}
 #found{display:grid}#found button{display:flex;align-items:center;gap:12px;text-align:left;background:none;color:var(--ink);border-bottom:1px solid var(--pink);border-radius:0;padding:8px 0}

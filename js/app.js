@@ -334,6 +334,9 @@ function paint(html, tab) {
   for (const [gap, old] of moves) gap.replaceWith(old);   // şablona konan görsel baştan yüklenir, o yüzden en son yerleşir
   if (!tab) return nav.remove();
   for (const a of nav.children) a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  const i = tabs.findIndex(([k]) => k === tab);
+  if (i >= 0) nav.style.setProperty('--i', i);
+  nav.className = i < 0 ? 'none' : i === 2 ? 'mid' : '';
   if (!nav.isConnected) app.after(nav);
 }
 function render() {
