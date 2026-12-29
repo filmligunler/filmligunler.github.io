@@ -174,7 +174,11 @@ export const store = {
     mod(); member(memberId);
     db.stars.push({ id: id(), memberId, reason: reason.trim(), at: new Date().toISOString() }); save();
   },
-  async deleteStar(sid) { mod(); db.stars = db.stars.filter(s => s.id !== sid); save(); },
+  async removeStar(memberId, reason) {
+    mod(); member(memberId);
+    if (db.stars.reduce((t, s) => t + (s.memberId === memberId ? s.delta || 1 : 0), 0) < 1) fail('Bu üyenin silinecek yıldızı yok.');
+    db.stars.push({ id: id(), memberId, reason: reason.trim(), delta: -1, at: new Date().toISOString() }); save();
+  },
 
   async addNews(text) {
     mod();

@@ -62,8 +62,17 @@ const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
 const ticket = (up, dn, cls = '') => `<div class="tk ${cls}"><div class="up">${up}</div><div class="cut"></div><div class="dn">${dn}</div></div>`;
 const pct = v => v / CONFIG.scoreMax * 100;
 const ring = v => `<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="86"/><circle class="v" cx="100" cy="100" r="86" pathLength="100" stroke-dasharray="${v == null ? 0 : pct(v)} 100" transform="rotate(-90 100 100)"/></svg>`;
-const profileLink = id => S.members.some(m => m.id === id) ? `<a href="#profil/${esc(id)}">${esc(name(id))}</a>` : esc(name(id));
-const person = (id, sub, right) => `<li>${avatar(S.members.find(m => m.id === id))}<div><strong>${profileLink(id)}</strong>${sub ? `<p>${esc(sub)}</p>` : ''}</div><b>${right}</b></li>`;
+const PREVIEW = 45;         // puan listesinde yorumun görünen karakter sayısı
+const short = text => { const t = [...text.replace(/\s+/g, ' ').trim()]; return t.length > PREVIEW ? t.slice(0, PREVIEW + 1).join('').replace(/\s+\S*$/, '').slice(0, PREVIEW) + '…' : t.join(''); };
+// Puan listesindeki üye. Yorumu varsa kartına basınca tamamı alttan açılır.
+function voter(f, r) {
+  const inside = `${avatar(S.members.find(m => m.id === r.memberId))}<span class="t"><strong>${esc(name(r.memberId))}</strong>${r.comment ? `<small>${esc(short(r.comment))}</small>` : ''}</span><span class="n">${num(r.score)}</span>`;
+  return r.comment ? `<li><button type="button" data-act="comment" data-id="${esc(f.id)}/${esc(r.memberId)}">${inside}${icon('ileri')}</button></li>` : `<li class="still">${inside}<i class="gap"></i></li>`;
+}
+function commentSheet(f, id) {
+  const r = f && ratingsOf(f).find(r => r.memberId === id);
+  if (r) openSheet(esc(name(id)), `<div class="total">${avatar(S.members.find(m => m.id === id))}<p><small>${esc(f.title)}</small><span>${num(r.score)}</span></p></div><p class="comment">${esc(r.comment)}</p>`);
+}
 
 function facts(f) {
   const rate = imdb(f);
@@ -84,7 +93,7 @@ function results(f) {
   const rs = ratingsOf(f).sort((a, b) => b.score - a.score), m = mean(f);
   return ticket(`<div class="dial">${ring(m)}<div><b>${m == null ? '–' : avg(m)}</b><small>grubun puanı</small></div></div>${facts(f)}`,
     `<p><small>Tarih</small>${day(f.rateAt)}</p><p><small>Puan veren</small>${rs.length} kişi</p>`) + soon(f) +
-    (rs.length ? `<ul class="ls">${rs.map(r => person(r.memberId, r.comment, num(r.score))).join('')}</ul>` : empty(over(f) ? 'Bu filme puan verilmedi' : 'Henüz puan verilmedi', 'İlk puanı sen verebilirsin.'));
+    (rs.length ? `<ul class="rows votes">${rs.map(r => voter(f, r)).join('')}</ul>` : empty(over(f) ? 'Bu filme puan verilmedi' : 'Henüz puan verilmedi', 'İlk puanı sen verebilirsin.'));
 }
 
 function ratingForm(f) {
@@ -161,15 +170,15 @@ const starList = id => S.stars.filter(s => s.memberId === id).sort((a, b) => b.a
 function viewStars() {
   const table = active().map(m => ({ m, n: starsOf(m.id) })).filter(x => x.n).sort((a, b) => b.n - a.n || a.m.name.localeCompare(b.m.name, 'tr'));
   return `${head('Yıldızlar')}<main>
-    ${S.me.isMod ? btn('star-form', 'Yıldız ver', 'main') : ''}
+    ${S.me.isMod ? `<div class="acts">${btn('star-form', 'Yıldız ver', 'main')}${table.length ? btn('unstar-form', 'Yıldız sil') : ''}</div>` : ''}
     ${table.length ? `<ul class="rows stars">${table.map(({ m, n }) => `<li><button type="button" data-act="stars" data-id="${esc(m.id)}">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong></span><span class="n" role="img" aria-label="${n} yıldız">${n}${icon('yildiz')}</span></button></li>`).join('')}</ul>`
       : empty('Henüz yıldız yok', S.me.isMod ? 'Öne çıkan bir üyeye yıldız verdiğinde burada görünür.' : 'Başkan, öne çıkan üyelere yıldız verdiğinde burada görünür.')}</main>`;
 }
-// Üyeler yalnızca sebebi yazılmış yıldızları görür; başkan geri alabilsin diye sebepsizler de ona listelenir.
+// Yalnızca sebebi yazılmış yıldızlar listelenir.
 function starSheet(id) {
-  const all = starList(id), list = all.filter(s => s.reason || S.me.isMod);
-  openSheet(esc(name(id)), `<div class="total">${avatar(S.members.find(m => m.id === id))}<p><small>Toplam</small><span>${all.length} yıldız ${icon('yildiz')}</span></p></div>
-    ${list.length ? `<ul class="log">${list.map(s => `<li><div><p${s.reason ? '' : ' class="none"'}>${esc(s.reason) || 'Sebep yazılmadı'}</p><small>${day(s.at)}</small></div>${S.me.isMod ? btn('del-star', 'Geri al', 'quiet', `data-id="${s.id}"`) : ''}</li>`).join('')}</ul>` : ''}`);
+  const list = starList(id).filter(s => s.reason);
+  openSheet(esc(name(id)), `<div class="total">${avatar(S.members.find(m => m.id === id))}<p><small>Toplam</small><span>${starsOf(id)} yıldız ${icon('yildiz')}</span></p></div>
+    ${list.length ? `<ul class="log">${list.map(s => `<li><div><p>${esc(s.reason)}</p><small>${s.delta === -1 ? 'Yıldız silindi, ' : ''}${day(s.at)}</small></div></li>`).join('')}</ul>` : ''}`);
 }
 
 const avatar = (m, bg = m?.bg) => `<i class="av" aria-hidden="true"${bg ? ` style="background:${esc(bg)}"` : ''}>${m?.img ? `<img src="${esc(m.img)}" alt="">` : esc([...(m?.name || '?')][0].toLocaleUpperCase('tr'))}</i>`;
@@ -184,7 +193,8 @@ function viewWelcome() {
     ${colorPicker()}<h2>${esc(S.me.name)}</h2><p>Bu profil senin. Arka plan rengini seç, sonra istediğin zaman değiştirebilirsin.</p>
     <button class="main">Devam et</button></form>${btn('logout', 'Bu ben değilim', 'quiet')}</main>`;
 }
-const starsOf = id => S.stars.filter(s => s.memberId === id).length;
+const starSum = list => list.reduce((t, s) => t + (s.delta || 1), 0);   // silinen yıldız -1 yazılır
+const starsOf = id => starSum(S.stars.filter(s => s.memberId === id));
 // Üyenin yalnızca sonuçları açılmış filmlere verdiği puanlar; gizli puanlar burada görünmez.
 const votesOf = id => past().map(f => ({ f, r: ratingsOf(f).find(r => r.memberId === id) })).filter(x => x.r);
 const stats = list => `<dl class="stats">${list.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
@@ -198,7 +208,7 @@ function viewGroup() {
   const del = n => S.me.isMod ? btn('del-news', 'Sil', 'quiet', `data-id="${n.id}"`) : '';
   return `${head('Grup')}<main>
     ${ticket(`<img class="logo" src="icons/logo.png" width="120" height="120" alt=""><div><h2>${esc(CONFIG.groupName)}</h2><p>${people.length} üye</p><p>Başkan: ${esc(people.filter(m => m.isMod).map(m => m.name).join(', '))}</p></div>`,
-      stats([['İzlenen', `${seen.length} film`], ['Ortalama', means.length ? avg(means.reduce((t, x) => t + x, 0) / means.length) : '–'], ['Verilen', `${S.stars.length} yıldız`]]))}
+      stats([['İzlenen', `${seen.length} film`], ['Ortalama', means.length ? avg(means.reduce((t, x) => t + x, 0) / means.length) : '–'], ['Verilen', `${starSum(S.stars)} yıldız`]]))}
     <section><div class="sec"><h2>Duyurular</h2>${S.me.isMod ? btn('news-form', 'Duyuru yaz', 'quiet') : ''}</div>
       ${last ? `<div class="news"><p>${esc(last.text)}</p><div class="sec"><small>${day(last.at)}</small>${del(last)}</div></div>` : '<p>Henüz duyuru yok.</p>'}
       ${older.length ? `<details class="plain"><summary>Önceki duyurular (${older.length})</summary><ul class="log">${older.map(n => `<li><div><p>${esc(n.text)}</p><small>${day(n.at)}</small></div>${del(n)}</li>`).join('')}</ul></details>` : ''}</section>
@@ -445,7 +455,8 @@ const acts = {
   'del-film': id => ask('Film silinsin mi?', 'Filme verilen bütün puanlar ve yorumlar da silinir. Bu işlem geri alınamaz.', 'Filmi sil', async () => { await store.deleteFilm(id); location.hash = 'yonet'; await done('Film silindi.'); }),
   'star-form': () => openSheet('Yıldız ver', `<form data-form="star"><label for="f-memberId">Kime?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>${field('reason', 'Sebebi (isteğe bağlı)', 'maxlength="140"')}<button class="main">Yıldızı ver</button></form>`),
   stars: starSheet,
-  'del-star': id => ask('Yıldız geri alınsın mı?', 'Yıldız üyenin toplamından düşer.', 'Yıldızı geri al', async () => { await store.deleteStar(id); await done('Yıldız geri alındı.'); }),
+  'unstar-form': () => openSheet('Yıldız sil', `<form data-form="unstar"><label for="f-memberId">Kimden?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().filter(m => starsOf(m.id)).map(m => `<option value="${esc(m.id)}">${esc(m.name)} (${starsOf(m.id)} yıldız)</option>`).join('')}</select>${field('reason', 'Sebebi (isteğe bağlı)', 'maxlength="140"')}<button class="main">Yıldızı sil</button></form>`),
+  comment: key => { const [film, id] = key.split('/'); commentSheet(S.films.find(f => f.id === film), id); },
   'news-form': () => openSheet('Duyuru yaz', `<form data-form="news"><label for="f-text">Duyuru</label><textarea id="f-text" name="text" rows="4" required maxlength="1000"></textarea><button class="main">Yayınla</button></form>`),
   'del-news': id => ask('Duyuru silinsin mi?', 'Duyuru herkesin ekranından kalkar.', 'Duyuruyu sil', async () => { await store.deleteNews(id); await done('Duyuru silindi.'); }),
   'name-form': () => openSheet('Adını değiştir', `<form data-form="rename">${nameField(S.me.name)}<p class="hint">Harfler küçük yazılır. Yeni adın giriş bilgin de olur, bir dahaki girişte onu yazarsın.</p><button class="main">Kaydet</button></form>`),
@@ -513,6 +524,7 @@ const forms = {
     await refresh(); oldForm(); sheet.scrollTop = 0; toast(`${d.title} kaydedildi. Sıradakini ekleyebilirsin.`);
   },
   star: async d => { await store.addStar(d.memberId, d.reason); await refresh(); offerShare(`${esc(name(d.memberId))} bir yıldız kazandı`, `⭐ *${name(d.memberId)}* bir yıldız kazandı!${d.reason.trim() ? `\n${d.reason.trim()}` : ''}`); },
+  unstar: async d => { await store.removeStar(d.memberId, d.reason); await done(`${name(d.memberId)}: bir yıldız silindi.`); },
   news: async d => { await store.addNews(d.text); await refresh(); offerShare('Duyuru yayınlandı', `📣 ${d.text}`); },
 };
 

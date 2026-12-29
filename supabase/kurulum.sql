@@ -73,6 +73,8 @@ create table if not exists fg.stars (
 -- Yıldızın sebebi isteğe bağlı (önceki kurulumlarda zorunluydu).
 alter table fg.stars drop constraint if exists stars_reason_check;
 alter table fg.stars add constraint stars_reason_check check (char_length(reason) <= 140);
+-- delta: 1 verilen, -1 silinen yıldız.
+alter table fg.stars add column if not exists delta smallint not null default 1 check (delta in (1, -1));
 create table if not exists fg.news (
   id uuid primary key default gen_random_uuid(),
   text text not null check (char_length(text) between 1 and 1000),
@@ -201,7 +203,7 @@ begin
                   from fg.ratings r join fg.films f on f.id = r.film_id where coalesce(f.start_at, f.rate_at) <= now() or r.member_id = u.id),
     'rated', (select coalesce(jsonb_object_agg(x.film_id, x.ids), '{}') from
                 (select r.film_id, jsonb_agg(r.member_id order by r.member_id) ids from fg.ratings r group by r.film_id) x),
-    'stars', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'memberId', member_id, 'reason', reason, 'at', at) order by at, id), '[]') from fg.stars),
+    'stars', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'memberId', member_id, 'reason', reason, 'delta', delta, 'at', at) order by at, id), '[]') from fg.stars),
     'news', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'text', text, 'at', at) order by at, id), '[]') from fg.news));
 end $$;
 
@@ -340,9 +342,17 @@ begin
   insert into fg.stars (member_id, reason) values (p_member, left(trim(coalesce(p_reason, '')), 140));
 end $$;
 
-create or replace function public.fg_delete_star(p_token text, p_id uuid) returns void
+-- Yıldız silme: kayıt silinmez, sebebiyle birlikte -1 yazılır; toplam sıfırın altına inmez.
+drop function if exists public.fg_delete_star(text, uuid);
+create or replace function public.fg_remove_star(p_token text, p_member uuid, p_reason text) returns void
 language plpgsql volatile security definer set search_path = '' as $$
-begin perform fg.moderator(p_token); delete from fg.stars where id = p_id; end $$;
+begin
+  perform fg.moderator(p_token);
+  perform 1 from fg.members where id = p_member and active for update;
+  if not found then raise exception 'Üye bulunamadı.'; end if;
+  if (select coalesce(sum(delta), 0) from fg.stars where member_id = p_member) < 1 then raise exception 'Bu üyenin silinecek yıldızı yok.'; end if;
+  insert into fg.stars (member_id, reason, delta) values (p_member, left(trim(coalesce(p_reason, '')), 140), -1);
+end $$;
 
 create or replace function public.fg_add_news(p_token text, p_text text) returns void
 language plpgsql volatile security definer set search_path = '' as $$

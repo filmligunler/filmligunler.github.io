@@ -32,7 +32,6 @@ main{padding:14px var(--g) calc(104px + env(safe-area-inset-bottom));display:gri
 .dn{display:flex;justify-content:space-between;gap:16px;border-radius:0 0 28px 28px;padding:4px 20px 16px}.dn small{display:block;color:#7d3f4b}
 .stars{margin-top:14px}.stars .n{font-size:22px}
 .total{display:flex;align-items:center;gap:16px;margin-bottom:10px}.total p{margin:0}.total small{display:block}.total span{display:flex;align-items:center;gap:6px;font-size:22px;color:var(--red)}.total .i{width:22px;height:22px;fill:var(--rose);stroke:var(--red)}
-.log .none{color:var(--dim)}
 .arch{width:134px;height:186px;border-radius:18px;overflow:hidden;flex:none;border:6px solid var(--cream);background:var(--cream)}.arch .poster{width:100%;height:100%;border-radius:12px}
 .mascot{width:124px;flex:none}
 #find{margin-bottom:10px}#list>.hint{margin-top:28px}
@@ -79,8 +78,8 @@ button.danger{background:none;box-shadow:inset 0 0 0 1.5px var(--rose)}
 .people{display:flex;flex-wrap:wrap;gap:8px}.people li{display:flex;align-items:center;gap:7px;padding:4px 13px 4px 4px;border-radius:20px;border:1.5px solid var(--rose);color:var(--dim);font-size:15px}.people .av{width:30px;height:30px;font-size:15px}.people li:not(.on) .av{opacity:.55}
 .people .on{background:var(--pink);border-color:var(--pink);color:var(--wine)}
 .who{text-align:center}.who h2{font-size:17px}.who .people{justify-content:center}
-.ls li{display:flex;align-items:center;gap:13px;padding:8px 4px}.ls li>div{flex:1;line-height:1.3}.ls p{font-size:15px;color:var(--dim)}
-.ls b{font-size:22px;color:var(--red)}
+.votes{margin-top:16px}.votes .n{font-size:22px}.votes .gap{width:18px;flex:none}
+.comment{font-size:17px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
 .av{width:48px;height:48px;overflow:hidden;border-radius:50%;background:var(--pink);color:var(--wine);display:grid;place-items:center;flex:none;font-style:normal}
 .av img{width:100%;height:100%;display:block}
 .log li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--pink)}.log li>div{flex:1}
