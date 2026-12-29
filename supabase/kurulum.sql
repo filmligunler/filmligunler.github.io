@@ -70,6 +70,15 @@ create table if not exists fg.ratings (
   comment text not null default '' check (char_length(comment) <= 1000),
   primary key (film_id, member_id)
 );
+-- Haftanın filmini izleyecek mi? Seçimi üyenin kendisi yapar, listeyi yalnızca başkanlar görür.
+create table if not exists fg.plans (
+  film_id uuid not null references fg.films on delete cascade,
+  member_id uuid not null references fg.members on delete cascade,
+  going boolean not null,
+  at timestamptz not null default now(),
+  primary key (film_id, member_id)
+);
+alter table fg.plans enable row level security;
 create table if not exists fg.stars (
   id uuid primary key default gen_random_uuid(),
   member_id uuid not null references fg.members on delete cascade,
@@ -216,6 +225,8 @@ begin
                   from fg.ratings r join fg.films f on f.id = r.film_id where coalesce(f.start_at, f.rate_at) <= now() or r.member_id = u.id),
     'rated', (select coalesce(jsonb_object_agg(x.film_id, x.ids), '{}') from
                 (select r.film_id, jsonb_agg(r.member_id order by r.member_id) ids from fg.ratings r group by r.film_id) x),
+    'plans', (select coalesce(jsonb_agg(jsonb_build_object('filmId', p.film_id, 'memberId', p.member_id, 'going', p.going) order by p.film_id, p.at, p.member_id), '[]')
+                from fg.plans p join fg.films f on f.id = p.film_id where (f.rate_at is null or f.rate_at > now()) and (u.is_mod or p.member_id = u.id)),
     'stars', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'memberId', member_id, 'reason', reason, 'delta', delta, 'at', at) order by at, id), '[]') from fg.stars),
     'news', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'text', text, 'at', at) order by at, id), '[]') from fg.news));
 end $$;
@@ -268,6 +279,9 @@ begin
   select * into f from fg.films where id = p_film and (rate_at <= now() or id = fg.current_film());
   if f.id is null then raise exception 'Film bulunamadı.'; end if;
   if not fg.can_rate(f, fg.current_film()) then raise exception 'Bu filmin puanlaması kapandı.'; end if;
+  if (f.rate_at is null or f.rate_at > now()) and exists (select 1 from fg.plans where film_id = f.id and member_id = u.id and not going) then
+    raise exception 'Puan vermek için önce "İzleyeceğim" seçeneğine dokun.';
+  end if;
   if p_score is null or p_score not between 1 and 10 or p_score <> round(p_score, 1) then raise exception 'Önce puanını seç.'; end if;
   if coalesce(f.start_at, f.rate_at) <= now() then   -- puanlar açıldı: verilmiş puan değişmez, vermeyen bir kez ekler
     insert into fg.ratings values (f.id, u.id, p_score, left(trim(coalesce(p_comment, '')), 1000)) on conflict do nothing;
@@ -276,6 +290,17 @@ begin
     insert into fg.ratings values (f.id, u.id, p_score, left(trim(coalesce(p_comment, '')), 1000))
       on conflict (film_id, member_id) do update set score = excluded.score, comment = excluded.comment;
   end if;
+end $$;
+
+create or replace function public.fg_set_plan(p_token text, p_film uuid, p_going boolean) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare u fg.members := fg.me(p_token);
+begin
+  if p_going is null then raise exception 'Bir seçim yap.'; end if;
+  if not exists (select 1 from fg.films where id = p_film and (rate_at is null or rate_at > now())) then raise exception 'Bu filmin haftası bitti.'; end if;
+  if exists (select 1 from fg.ratings where film_id = p_film and member_id = u.id) then raise exception 'Bu filme zaten puan verdin.'; end if;
+  insert into fg.plans (film_id, member_id, going) values (p_film, u.id, p_going)
+    on conflict (film_id, member_id) do update set going = excluded.going, at = now();
 end $$;
 
 -- Başkan bir üyenin geçmiş filmlerdeki puanını ve yorumunu düzeltir ya da onun adına ekler. Süren filme dokunamaz.
@@ -437,9 +462,7 @@ begin perform fg.moderator(p_token); update fg.settings set invite_code = fg.cod
 -- Eklenirken var olan film, duyuru ve yıldızlar "bildirildi" sayılır; kimseye eski şeyler gitmez.
 alter table fg.films add column if not exists told_at timestamptz default now();      -- haftanın filmi olarak duyuruldu
 alter table fg.films alter column told_at drop default;
-alter table fg.films add column if not exists opened_at timestamptz default now();    -- yorumlamanın başladığı bildirildi
-alter table fg.films alter column opened_at drop default;
-alter table fg.films add column if not exists reminded_for timestamptz;               -- hangi başlangıç için hatırlatıldı
+alter table fg.films add column if not exists last_day_at date;                       -- "son gün" bildiriminin gittiği pazar
 alter table fg.news add column if not exists told boolean not null default true;
 alter table fg.news alter column told set default false;
 alter table fg.stars add column if not exists told boolean not null default true;
@@ -472,42 +495,41 @@ $$ insert into fg.push_queue (endpoint, title, body, url, ttl)
    select p.endpoint, p_title, p_body, p_url, p_ttl from fg.push_subs p join fg.sessions s on s.token_hash = p.session_hash join fg.members m on m.id = s.member_id
    where m.active and (p_members is null or m.id = any(p_members)) $$;
 
-create or replace function fg.push_tick() returns void language plpgsql volatile set search_path = '' as $$
-declare f fg.films; r record; until timestamptz;
+-- Haftanın filmi pazartesi 10.00'da herkese duyurulur; pazar 10.00'da "izleyeceğim" diyenlere son gün bildirimi gider (Türkiye saati).
+-- p_now yalnızca denemek için.
+drop function if exists fg.push_tick();
+create or replace function fg.push_tick(p_now timestamptz default now()) returns void language plpgsql volatile set search_path = '' as $$
+declare
+  f fg.films; r record;
+  t timestamp := p_now at time zone 'Europe/Istanbul';
+  dow int := extract(isodow from t);
+  monday timestamptz := (date_trunc('week', t - interval '10 hours') + interval '10 hours') at time zone 'Europe/Istanbul';   -- son pazartesi 10.00
 begin
-  -- Yorumlama ileri alındıysa başlayınca yeniden bildirilir.
-  update fg.films set opened_at = null where opened_at is not null and coalesce(start_at, rate_at, 'infinity') > now();
-  select * into f from fg.films where id = fg.current_film();
-  -- Haftanın yeni filmi
-  if f.id is not null and f.told_at is null then
-    update fg.films set told_at = now() where id = f.id;
-    if coalesce(f.start_at > now(), true) then
-      perform fg.push_say(null, 'Haftanın filmi: ' || f.title, 'İzleyince puanını ve yorumunu ekle.', '#film', 86400);
-    end if;
+  -- Yorumlaması başlamamış ilk film. Pazar akşamı yorumlanan film pazartesi sabahı hâlâ haftanın filmi görünebilir, o yüzden current_film değil.
+  select x.* into f from fg.films x where (x.rate_at is null or x.rate_at > p_now) and (x.start_at is null or x.start_at > p_now)
+   order by fg.film_order(x), fg.film_time(x) nulls first, x.added_at, x.id limit 1;
+  -- Haftada bir film duyurulur. Pazartesi 10.00'dan sonra eklenen hemen duyurulur; gelecek haftanın filmi (pazar eklenen ya da yorumlaması
+  -- gelecek pazartesiden sonra olan) kendi pazartesisini bekler.
+  if f.id is not null and f.told_at is null and not exists (select 1 from fg.films where told_at >= monday)
+     and (case dow when 1 then t::time >= '10:00' else coalesce(f.start_at < monday + interval '7 days', dow < 7) end) then
+    update fg.films set told_at = p_now where id = f.id;
+    perform fg.push_say(null, 'Haftanın filmi: ' || f.title, 'İzleyecek misin? Uygulamada işaretle.', '#film/' || f.id, 86400);
   end if;
-  -- Hatırlatma: başlamasına 3 saat kala, yalnızca puan vermeyenlere. Puanlama daha erken kapanacaksa ondan 3 saat önce.
-  until := least(f.start_at, f.close_at);
-  if f.start_at > now() and f.told_at < now() - interval '1 hour' and until > now() and until <= now() + interval '3 hours'
-     and f.reminded_for is distinct from f.start_at then
-    update fg.films set reminded_for = f.start_at where id = f.id;
-    perform fg.push_say(array(select m.id from fg.members m where m.active and not exists (select 1 from fg.ratings x where x.film_id = f.id and x.member_id = m.id)),
-      'Puanını unutma', f.title || ' için henüz puan vermedin.', '#film', 10800);
+  if dow = 7 and t::time >= '10:00' and t::time < '13:00' and f.told_at is not null and f.last_day_at is distinct from t::date
+     and coalesce(f.start_at < p_now + interval '7 days', true) and coalesce(f.close_at > p_now, true) then
+    update fg.films set last_day_at = t::date where id = f.id;
+    perform fg.push_say(array(select p.member_id from fg.plans p where p.film_id = f.id and p.going and not exists (select 1 from fg.ratings x where x.film_id = f.id and x.member_id = p.member_id)),
+      'Filmi izlemek için son gün', f.title || ' seni bekliyor. İzleyince puanını ve yorumunu ekle.', '#film/' || f.id, 36000);
   end if;
-  -- Yorumlama başladı, puanlar açıldı. Sunucu uzun süre durduysa geç kalmış bildirim gitmez.
-  for r in update fg.films set opened_at = now() where told_at is not null and opened_at is null and coalesce(start_at, rate_at) <= now()
-           returning id, title, coalesce(start_at, rate_at) as t loop
-    if r.t > now() - interval '3 hours' then
-      perform fg.push_say(null, 'Yorumlama başladı', r.title || ': puanlar ve yorumlar açıldı.', '#film/' || r.id, 10800);
-    end if;
-  end loop;
   for r in update fg.news set told = true where not told returning text, at loop
     if r.at > now() - interval '3 hours' then
       perform fg.push_say(null, 'Duyuru', case when char_length(r.text) > 180 then left(r.text, 179) || '…' else r.text end, '#grup', 86400);
     end if;
   end loop;
   for r in update fg.stars set told = true where not told returning member_id, reason, delta, at loop
-    if r.delta = 1 and r.at > now() - interval '3 hours' then
-      perform fg.push_say(array[r.member_id], 'Bir yıldız kazandın', coalesce(nullif(r.reason, ''), 'Tebrikler!'), '#yildiz', 86400);
+    if r.at > now() - interval '3 hours' then
+      perform fg.push_say(array[r.member_id], case r.delta when 1 then 'Bir yıldız kazandın' else 'Bir yıldız kaybettin' end,
+        coalesce(nullif(r.reason, ''), case r.delta when 1 then 'Tebrikler!' else 'Yıldızlarını uygulamadan görebilirsin.' end), '#yildiz', 86400);
     end if;
   end loop;
 
@@ -568,7 +590,7 @@ begin
   insert into fg.push_subs (endpoint, p256dh, auth, session_hash) values (p_endpoint, p_p256dh, p_auth, fg.hash(p_token))
     on conflict (endpoint) do update set p256dh = excluded.p256dh, auth = excluded.auth, session_hash = excluded.session_hash, at = now();
   if p_test then
-    insert into fg.push_queue (endpoint, title, body, url, ttl) values (p_endpoint, 'Bildirimler açık', 'Yeni film, duyuru ve yıldızlar buraya gelecek.', '#film', 3600);
+    insert into fg.push_queue (endpoint, title, body, url, ttl) values (p_endpoint, 'Bildirimler açık', 'Haftanın filmi, duyurular ve yıldızların buraya gelecek.', '#film', 3600);
   end if;
 end $$;
 create or replace function public.fg_push_off(p_token text) returns void

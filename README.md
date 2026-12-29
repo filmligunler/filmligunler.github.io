@@ -15,13 +15,17 @@ Veriler Supabase'de ortak durur.
 - Haftanın filmine her an puan ve yorum girilir; aralık başlayana kadar gizlidir (başkandan da). Yalnızca kimin puan verdiği görünür.
 - Aralık başlayınca puanlar herkese açılır; verilmiş puan değişmez, vermemiş olan bir kez ekleyebilir. Aralık bitince sıradaki film haftanın filmi olur.
 - Bitiş saati yazılmazsa film, başlangıçtan bir gün sonra arşive geçer. Başkan isterse puanlamanın sessizce kapanacağı bir zaman da koyar.
+- Haftanın filminde üye "İzleyeceğim" ya da "İzlemeyeceğim" der; izlemeyeceğim diyene o film için puan ve yorum kapanır, fikrini değiştirebilir. Seçimleri yalnızca başkanlar görür.
 - Sıradaki filmleri herkes görür. Sıra tarihe göredir; tarihi olmayanlar eklenme sırasını korur.
 - Uygulamadan önce izlenmiş filmleri ve puanlarını başkan girer. Geçmiş filmlerde üyelerin puan ve yorumlarını düzeltebilir, onlar adına ekleyebilir; süren filme dokunamaz.
 - Pasif yapılan üye grupta görünmez ve giriş yapamaz; puanları ve yorumları filmlerde kalır.
 
 ## Bildirimler
 - `supabase/functions/bildirim/index.ts`, Edge Functions'ta "bildirim" adıyla yayınlanır; Verify JWT kapalı olmalı, gizli ayar gerekmez.
-- Veritabanı dakikada bir bakar (`fg.push_tick`): haftanın yeni filmi, puan hatırlatması (3 saat kala), yorumlamanın başlaması, duyuru ve yıldız.
+- Veritabanı dakikada bir bakar (`fg.push_tick`, Türkiye saati):
+  - Pazartesi 10.00: haftanın filmi, herkese. Sonradan eklenen film hemen duyurulur; gelecek haftanın filmi kendi pazartesisini bekler.
+  - Pazar 10.00: "izlemek için son gün", yalnızca "İzleyeceğim" deyip henüz puan vermemiş olanlara.
+  - Duyuru herkese; yıldız kazanınca ve kaybedince yalnızca o üyeye.
 
 ## Güvenlik
 - Tablolar dışarıya kapalıdır; uygulama yalnızca `fg_*` fonksiyonlarını çağırır, kurallar sunucuda uygulanır.
