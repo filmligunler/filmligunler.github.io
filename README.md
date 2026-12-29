@@ -15,7 +15,7 @@ Veriler Supabase'de ortak durur.
 - Haftanın filmine her an puan ve yorum girilir; aralık başlayana kadar gizlidir (başkandan da). Yalnızca kimin puan verdiği görünür.
 - Aralık başlayınca puanlar herkese açılır; verilmiş puan değişmez, vermemiş olan bir kez ekleyebilir. Aralık bitince sıradaki film haftanın filmi olur.
 - Bitiş saati yazılmazsa film, başlangıçtan bir gün sonra arşive geçer. Başkan isterse puanlamanın sessizce kapanacağı bir zaman da koyar.
-- Haftanın filminde üye "İzleyeceğim" ya da "İzlemeyeceğim" der; izlemeyeceğim diyene o film için puan ve yorum kapanır, fikrini değiştirebilir. Seçimleri yalnızca başkanlar görür.
+- Haftanın filminde anket kartı vardır: İzleyeceğim, İzlemeyeceğim, İzledim. Puan ve yorum yalnızca "İzleyeceğim" işaretliyken açılır. "İzledim" semboliktir, profile film eklemez. İşaretleri herkes görür, kaldırılabilir.
 - Sıradaki filmleri herkes görür. Sıra tarihe göredir; tarihi olmayanlar eklenme sırasını korur.
 - Uygulamadan önce izlenmiş filmleri ve puanlarını başkan girer. Geçmiş filmlerde üyelerin puan ve yorumlarını düzeltebilir, onlar adına ekleyebilir; süren filme dokunamaz.
 - Pasif yapılan üye grupta görünmez ve giriş yapamaz; puanları ve yorumları filmlerde kalır.

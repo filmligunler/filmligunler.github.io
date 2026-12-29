@@ -70,15 +70,27 @@ create table if not exists fg.ratings (
   comment text not null default '' check (char_length(comment) <= 1000),
   primary key (film_id, member_id)
 );
--- Haftanın filmini izleyecek mi? Seçimi üyenin kendisi yapar, listeyi yalnızca başkanlar görür.
+-- Haftanın filmi anketi, herkes görür. yes: izleyeceğim (puan ve yorum açılır), no: izlemeyeceğim, seen: izledim (semboliktir, hiçbir şeyi değiştirmez).
 create table if not exists fg.plans (
   film_id uuid not null references fg.films on delete cascade,
   member_id uuid not null references fg.members on delete cascade,
-  going boolean not null,
+  choice text not null check (choice in ('yes', 'no', 'seen')),
   at timestamptz not null default now(),
   primary key (film_id, member_id)
 );
 alter table fg.plans enable row level security;
+-- İlk sürümde yalnızca evet/hayır vardı.
+do $$
+begin
+  if exists (select 1 from information_schema.columns where table_schema = 'fg' and table_name = 'plans' and column_name = 'going') then
+    alter table fg.plans add column choice text check (choice in ('yes', 'no', 'seen'));
+    update fg.plans set choice = case when going then 'yes' else 'no' end where choice is null;
+    alter table fg.plans alter column choice set not null, drop column going;
+    -- Seçim yapmadan puan vermiş olanlar "izleyeceğim" sayılır.
+    insert into fg.plans (film_id, member_id, choice) select r.film_id, r.member_id, 'yes' from fg.ratings r join fg.films f on f.id = r.film_id
+      where f.rate_at is null or f.rate_at > now() on conflict do nothing;
+  end if;
+end $$;
 create table if not exists fg.stars (
   id uuid primary key default gen_random_uuid(),
   member_id uuid not null references fg.members on delete cascade,
@@ -225,8 +237,8 @@ begin
                   from fg.ratings r join fg.films f on f.id = r.film_id where coalesce(f.start_at, f.rate_at) <= now() or r.member_id = u.id),
     'rated', (select coalesce(jsonb_object_agg(x.film_id, x.ids), '{}') from
                 (select r.film_id, jsonb_agg(r.member_id order by r.member_id) ids from fg.ratings r group by r.film_id) x),
-    'plans', (select coalesce(jsonb_agg(jsonb_build_object('filmId', p.film_id, 'memberId', p.member_id, 'going', p.going) order by p.film_id, p.at, p.member_id), '[]')
-                from fg.plans p join fg.films f on f.id = p.film_id where (f.rate_at is null or f.rate_at > now()) and (u.is_mod or p.member_id = u.id)),
+    'plans', (select coalesce(jsonb_agg(jsonb_build_object('filmId', p.film_id, 'memberId', p.member_id, 'choice', p.choice, 'going', case p.choice when 'yes' then true when 'no' then false end) order by p.film_id, p.at, p.member_id), '[]')
+                from fg.plans p join fg.films f on f.id = p.film_id where f.rate_at is null or f.rate_at > now()),
     'stars', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'memberId', member_id, 'reason', reason, 'delta', delta, 'at', at) order by at, id), '[]') from fg.stars),
     'news', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'text', text, 'at', at) order by at, id), '[]') from fg.news));
 end $$;
@@ -279,7 +291,7 @@ begin
   select * into f from fg.films where id = p_film and (rate_at <= now() or id = fg.current_film());
   if f.id is null then raise exception 'Film bulunamadı.'; end if;
   if not fg.can_rate(f, fg.current_film()) then raise exception 'Bu filmin puanlaması kapandı.'; end if;
-  if (f.rate_at is null or f.rate_at > now()) and exists (select 1 from fg.plans where film_id = f.id and member_id = u.id and not going) then
+  if (f.rate_at is null or f.rate_at > now()) and not exists (select 1 from fg.plans where film_id = f.id and member_id = u.id and choice = 'yes') then
     raise exception 'Puan vermek için önce "İzleyeceğim" seçeneğine dokun.';
   end if;
   if p_score is null or p_score not between 1 and 10 or p_score <> round(p_score, 1) then raise exception 'Önce puanını seç.'; end if;
@@ -292,16 +304,21 @@ begin
   end if;
 end $$;
 
-create or replace function public.fg_set_plan(p_token text, p_film uuid, p_going boolean) returns void
+-- p_choice null: işaret kaldırılır.
+create or replace function public.fg_set_plan(p_token text, p_film uuid, p_choice text) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 declare u fg.members := fg.me(p_token);
 begin
-  if p_going is null then raise exception 'Bir seçim yap.'; end if;
   if not exists (select 1 from fg.films where id = p_film and (rate_at is null or rate_at > now())) then raise exception 'Bu filmin haftası bitti.'; end if;
-  if exists (select 1 from fg.ratings where film_id = p_film and member_id = u.id) then raise exception 'Bu filme zaten puan verdin.'; end if;
-  insert into fg.plans (film_id, member_id, going) values (p_film, u.id, p_going)
-    on conflict (film_id, member_id) do update set going = excluded.going, at = now();
+  if p_choice is null then delete from fg.plans where film_id = p_film and member_id = u.id; return; end if;
+  if p_choice not in ('yes', 'no', 'seen') then raise exception 'Bir seçim yap.'; end if;
+  insert into fg.plans (film_id, member_id, choice) values (p_film, u.id, p_choice)
+    on conflict (film_id, member_id) do update set choice = excluded.choice, at = now();
 end $$;
+-- Telefonunda eski sürüm açık kalanlar için.
+create or replace function public.fg_set_plan(p_token text, p_film uuid, p_going boolean) returns void
+language sql volatile security definer set search_path = '' as
+$$ select public.fg_set_plan(p_token, p_film, p_choice => case when p_going then 'yes' else 'no' end) $$;
 
 -- Başkan bir üyenin geçmiş filmlerdeki puanını ve yorumunu düzeltir ya da onun adına ekler. Süren filme dokunamaz.
 create or replace function public.fg_set_rating(p_token text, p_member uuid, p_film uuid, p_score numeric, p_comment text) returns void
@@ -518,7 +535,7 @@ begin
   if dow = 7 and t::time >= '10:00' and t::time < '13:00' and f.told_at is not null and f.last_day_at is distinct from t::date
      and coalesce(f.start_at < p_now + interval '7 days', true) and coalesce(f.close_at > p_now, true) then
     update fg.films set last_day_at = t::date where id = f.id;
-    perform fg.push_say(array(select p.member_id from fg.plans p where p.film_id = f.id and p.going and not exists (select 1 from fg.ratings x where x.film_id = f.id and x.member_id = p.member_id)),
+    perform fg.push_say(array(select p.member_id from fg.plans p where p.film_id = f.id and p.choice = 'yes' and not exists (select 1 from fg.ratings x where x.film_id = f.id and x.member_id = p.member_id)),
       'Filmi izlemek için son gün', f.title || ' seni bekliyor. İzleyince puanını ve yorumunu ekle.', '#film/' || f.id, 36000);
   end if;
   for r in update fg.news set told = true where not told returning text, at loop

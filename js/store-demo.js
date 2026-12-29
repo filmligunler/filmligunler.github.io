@@ -123,7 +123,7 @@ export const store = {
       pastOpen: u.isMod ? db.pastOpen !== false : null,
       films: films.map(f => ({ ...f, canRate: canRate(f, current), closeAt: u.isMod ? f.closeAt : null })), current: current?.id || null,
       ratings: db.ratings.filter(r => open.has(r.filmId) || r.memberId === u.id),
-      plans: (db.plans || []).filter(p => (u.isMod || p.memberId === u.id) && next.some(f => f.id === p.filmId)),
+      plans: (db.plans || []).filter(p => p.choice && next.some(f => f.id === p.filmId)),
       rated, stars: db.stars, news: db.news,
     });
   },
@@ -131,7 +131,7 @@ export const store = {
   async saveRating(filmId, score, comment) {
     const u = user(), f = film(filmId);
     if (!canRate(f, currentFilm())) fail('Bu filmin puanlaması kapandı.');
-    if (!revealed(f) && db.plans?.some(p => p.filmId === filmId && p.memberId === u.id && !p.going)) fail('Puan vermek için önce "İzleyeceğim" seçeneğine dokun.');
+    if (!revealed(f) && !db.plans?.some(p => p.filmId === filmId && p.memberId === u.id && p.choice === 'yes')) fail('Puan vermek için önce "İzleyeceğim" seçeneğine dokun.');
     checkScore(score);
     const old = db.ratings.find(r => r.filmId === filmId && r.memberId === u.id);
     if (old && shared(f)) fail('Puanlar açıldı, puanın artık değiştirilemez.');
@@ -141,12 +141,12 @@ export const store = {
     save();
   },
 
-  async setPlan(filmId, going) {
+  async setPlan(filmId, choice) {
     const u = user();
     if (revealed(film(filmId))) fail('Bu filmin haftası bitti.');
-    if (db.ratings.some(r => r.filmId === filmId && r.memberId === u.id)) fail('Bu filme zaten puan verdin.');
     db.plans = (db.plans || []).filter(p => p.filmId !== filmId || p.memberId !== u.id);
-    db.plans.push({ filmId, memberId: u.id, going }); save();
+    if (choice) db.plans.push({ filmId, memberId: u.id, choice });
+    save();
   },
   async setRating(memberId, filmId, score, comment) {
     mod(); member(memberId); checkScore(score);
