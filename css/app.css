@@ -101,6 +101,7 @@ button.all{width:100%;margin-top:14px}.sub.mid{text-align:center}
 .rows .ed{display:flex;align-items:center}.rows .ed a{flex:1}.rows .ed button{flex:none;width:44px;justify-content:center;padding:0}.rows .ed .i{width:20px;height:20px;color:var(--wine)}.acts.add{margin:12px 0 6px}
 .sw{flex:none;width:52px;height:32px;border-radius:16px;background:var(--rose);padding:3px;transition:background .2s}.sw:before{content:"";display:block;width:26px;height:26px;border-radius:50%;background:#fffbf5;transition:transform .2s}[aria-checked=true]>.sw{background:var(--red)}[aria-checked=true]>.sw:before{transform:translateX(20px)}
 .sub.under{margin:6px 4px 0}.shut{border:0;margin:18px 0 0;padding:0}.shut legend{padding:0;margin-bottom:6px}
+.rows.off .av{filter:grayscale(1);opacity:.65}
 .rows .say{font-size:15px;line-height:1.35;margin-top:2px}.rows a .n{align-self:center}
 .who-is .up{padding:22px 20px 12px;align-items:center}.who-is .up .av{width:104px;height:104px;font-size:36px;background:var(--cream)}
 /* aşağı çekince inen patlamış mısır */

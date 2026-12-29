@@ -208,6 +208,11 @@ export const store = {
     if (mid === u.id) fail('Önce başkanlığı başka birine devret.');
     member(mid).active = false; save();
   },
+  async restoreMember(mid) {
+    mod(); const m = member(mid);
+    if (db.members.some(x => x.active && x !== m && same(x.name, m.name))) fail('Bu isimde aktif bir üye var. Önce onun adı değişmeli.');
+    m.active = true; save();
+  },
   async makeMod(mid) {
     const u = mod(), m = member(mid);
     if (!m.active) fail('Bu üye grupta değil.');

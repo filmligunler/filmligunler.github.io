@@ -114,6 +114,7 @@ export const store = {
   removeMember: id => call('remove_member', { p_member: id }),
   setBg: bg => call('set_bg', { p_bg: bg }),
   rename: name => call('rename', { p_name: name }),
+  restoreMember: id => call('restore_member', { p_member: id }),
   addMember: name => call('add_member', { p_name: name }),
   makeMod: id => call('make_mod', { p_member: id }),
   renewCode: () => call('renew_code'),

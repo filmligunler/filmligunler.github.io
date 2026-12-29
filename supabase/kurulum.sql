@@ -399,6 +399,7 @@ create or replace function public.fg_delete_news(p_token text, p_id uuid) return
 language plpgsql volatile security definer set search_path = '' as $$
 begin perform fg.moderator(p_token); delete from fg.news where id = p_id; end $$;
 
+-- Üyeyi pasif yapar: grupta görünmez, giriş yapamaz; kayıtları silinmez.
 create or replace function public.fg_remove_member(p_token text, p_member uuid) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 declare u fg.members := fg.moderator(p_token);
@@ -406,6 +407,16 @@ begin
   if p_member = u.id then raise exception 'Önce başkanlığı başka birine devret.'; end if;
   update fg.members set active = false where id = p_member;
   delete from fg.sessions where member_id = p_member;
+end $$;
+
+-- Pasif üyeyi geri getirir. Pasifken puanları, yorumları ve yıldızları kayıtlı kalır.
+create or replace function public.fg_restore_member(p_token text, p_member uuid) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform fg.moderator(p_token);
+  update fg.members set active = true where id = p_member;
+  if not found then raise exception 'Üye bulunamadı.'; end if;
+exception when unique_violation then raise exception 'Bu isimde aktif bir üye var. Önce onun adı değişmeli.';
 end $$;
 
 create or replace function public.fg_make_mod(p_token text, p_member uuid) returns void
