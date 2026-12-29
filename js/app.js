@@ -245,7 +245,7 @@ function viewManage() {
   const wait = cur ? missing(cur) : [], total = active().length;
   const people = active().sort((a, b) => b.isMod - a.isMod || a.name.localeCompare(b.name, 'tr'));
   return `${head('Yönet')}<main>
-    <div class="acts big3">${btn('film-form', 'Film ekle', 'main')}${btn('star-form', 'Yıldız ver')}${btn('news-form', 'Duyuru yaz')}</div>
+    <div class="acts big3">${btn('film-form', 'Film ekle', 'main')}${btn('star-form', 'Yıldız ver')}${active().some(m => starsOf(m.id)) ? btn('unstar-form', 'Yıldız sil') : ''}${btn('news-form', 'Duyuru yaz')}</div>
     <section><div class="sec"><h2>Bu hafta</h2>${cur ? btn('film-form', 'Filmi düzenle', 'quiet', `data-id="${cur.id}"`) : ''}</div>
       ${cur ? `${ticket(`<div class="arch small">${poster(cur, 'mini')}</div><div><h2>${esc(cur.title)}</h2><p>${talkDay(cur) === UNKNOWN ? 'Yorumlama günü belli değil' : talkDay(cur)}</p>${dayOf(cur) ? `<p>${cur.rateAt ? hours(cur) : 'Saati belli değil'}</p>` : ''}</div>`,
         stats([[open(cur) ? 'Bitmesine' : 'Başlamasına', cur.rateAt ? `<span id="count">${countdown(cur)}</span>` : UNKNOWN], ['Puan veren', `${total - wait.length} kişi`], ['Beklenen', `${wait.length} kişi`]]))}
@@ -316,14 +316,15 @@ function render() {
   if (!S.me.bg) { revealAt = null; app.innerHTML = viewWelcome(); return; }
   const [route, id] = location.hash.slice(1).split('/');
   const key = routes[route] ? route : 'film';
-  const tabs = [['film', 'Film'], ['arsiv', 'Arşiv'], ['yildiz', 'Yıldızlar'], ['grup', 'Grup'], ['profil', 'Profil']];
-  if (S.me.isMod) tabs.push(['yonet', 'Yönet']);
+  const tabs = [['film', 'Film'], ['arsiv', 'Arşiv'], ['grup', 'Grup'], ['yildiz', 'Yıldızlar'], ['profil', 'Profil']];
   const tab = !id ? key : key === 'film' ? (S.films.some(f => f.id === id && !over(f)) ? 'film' : 'arsiv') : id === S.me.id ? 'profil' : 'grup';
   const moved = location.hash !== lastRoute;
   if (moved && lastRoute !== null) spots.set(lastRoute, scrollY);
   if (moved && toTop === '#arsiv' && toTop === location.hash) query = '';
-  app.innerHTML = (id && key === 'film' ? viewFilm(id) : routes[key](id)) +
-    `<nav aria-label="Bölümler">${tabs.map(([k, l]) => `<a href="#${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span></a>`).join('')}</nav>`;
+  // Yönet yalnızca başkanlarda, ana sayfaların sağ üstünde durur; alt bar herkeste aynıdır.
+  const manage = S.me.isMod && !id && key !== 'yonet' ? `<a class="manage" href="#yonet">${icon('yonet')}<span>Yönet</span></a>` : '';
+  app.innerHTML = (id && key === 'film' ? viewFilm(id) : routes[key](id)).replace('</header>', () => manage + '</header>') +
+    `<nav aria-label="Bölümler">${tabs.map(([k, l]) => `<a href="#${k}" ${k === tab ? 'aria-current="page"' : ''}>${k === 'grup' ? '<img src="icons/logo.png" width="58" height="58" alt="">' : icon(k)}<span>${l}</span></a>`).join('')}</nav>`;
   const next = S.films.flatMap(f => [f.startAt, f.rateAt]).map(t => t && +new Date(t)).filter(t => t > now());
   revealAt = next.length ? Math.min(...next) : null;
   if (moved) { scrollTo(0, toTop === location.hash ? 0 : spots.get(location.hash) || 0); lastRoute = location.hash; toTop = ''; }

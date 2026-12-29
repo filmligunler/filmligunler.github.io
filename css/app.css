@@ -73,7 +73,7 @@ button.danger{background:none;box-shadow:inset 0 0 0 1.5px var(--rose)}
 .rate>.main,form>.main{width:100%}#sheet form>.main,.auth form>.main{margin-top:18px}form>.danger{width:100%;margin-top:10px}
 :focus-visible{outline:3px solid var(--wine);outline-offset:2px}
 .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}.acts button{flex:1 1 120px}
-.big3{margin:0}.big3 .main{flex-basis:100%}
+.big3{margin:0}.big3 .main{flex-basis:100%}.big3 button:not(.main){flex-basis:calc(50% - 5px)}
 
 .people{display:flex;flex-wrap:wrap;gap:8px}.people li{display:flex;align-items:center;gap:7px;padding:4px 13px 4px 4px;border-radius:20px;border:1.5px solid var(--rose);color:var(--dim);font-size:15px}.people .av{width:30px;height:30px;font-size:15px}.people li:not(.on) .av{opacity:.55}
 .people .on{background:var(--pink);border-color:var(--pink);color:var(--wine)}
@@ -98,7 +98,7 @@ button.all{width:100%;margin-top:14px}.sub.mid{text-align:center}
 .invite{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--pink);border-radius:24px;padding:12px 20px;margin-bottom:8px}.invite small{display:block;color:#7d3f4b}.invite .code{letter-spacing:.08em}
 .rows .say{font-size:15px;line-height:1.35;margin-top:2px}.rows a .n{align-self:center}
 .who-is .up{padding:22px 20px 12px;align-items:center}.who-is .up .av{width:104px;height:104px;font-size:36px;background:var(--cream)}
-nav:has(a:nth-child(6)) a{font-size:12px}@media(max-width:359px){nav a{font-size:11.5px}nav:has(a:nth-child(6)) a{font-size:10.5px}}
+@media(max-width:359px){nav a{font-size:12px}}
 /* aşağı çekince inen patlamış mısır */
 #ptr{position:fixed;z-index:7;left:50%;top:calc(env(safe-area-inset-top) - 62px);display:flex;align-items:center;gap:10px;padding:4px 18px 4px 4px;border-radius:30px;background:#fffbf5;color:var(--wine);font-size:15px;white-space:nowrap;box-shadow:0 2px 10px #64273347;pointer-events:none;visibility:hidden;transform:translate(-50%,0);transition:transform .25s,visibility .25s}
 #ptr img{display:block;width:50px;height:50px;flex:none}#ptr.drag,#ptr.spin{visibility:visible}#ptr.drag{transition:none}#ptr.ready{color:var(--red)}#ptr.spin img{animation:don .8s linear infinite}@keyframes don{to{transform:rotate(1turn)}}
@@ -110,7 +110,9 @@ nav:has(a:nth-child(6)) a{font-size:12px}@media(max-width:359px){nav a{font-size
 .auth h1{padding-top:26px}.auth h1 img{display:block;margin:0 auto}.auth main{padding-top:22px;padding-bottom:40px}
 
 nav{position:fixed;inset:auto 0 0;z-index:5;background:var(--cream);border-top:1px solid var(--pink);display:flex;padding:0 calc(var(--g) - 16px) env(safe-area-inset-bottom)}
-nav a{flex:1;display:grid;justify-items:center;align-content:center;gap:3px;min-height:64px;font-size:13px;color:var(--dim)}
+nav a{flex:1;display:grid;justify-items:center;align-content:end;gap:3px;min-height:64px;padding-bottom:9px;font-size:13px;color:var(--dim)}
+nav img{width:58px;height:58px;margin-top:-24px;border-radius:50%;background:#fffaf0;border:3px solid var(--cream);box-shadow:0 0 0 1.5px var(--pink)}nav [aria-current] img{box-shadow:0 0 0 2px var(--red)}
+.manage{position:absolute;right:calc(var(--g) - 10px);top:14px;min-width:48px;min-height:48px;display:grid;justify-items:center;align-content:center;gap:1px;font-size:12px;color:var(--red)}
 nav [aria-current]{color:var(--red)}nav [aria-current] .i{fill:var(--pink)}
 dialog{border:0;padding:20px 20px calc(24px + env(safe-area-inset-bottom));margin:auto auto 0;width:100%;max-width:520px;max-height:92dvh;overflow:auto;border-radius:28px 28px 0 0;background:var(--cream);color:var(--ink)}
 dialog::backdrop{background:#64273380}
