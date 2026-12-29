@@ -310,21 +310,45 @@ async function start() {
   catch (e) { app.innerHTML = `${head(CONFIG.groupName)}<main><div class="empty"><h3>Açılamadı</h3><p>${esc(e.message)}</p>${btn('retry', 'Tekrar dene', 'main')}</div></main>`; }
 }
 
+// Alt bar bir kez kurulur, sayfa değişince yalnızca seçili düğmesi değişir.
+const tabs = [['film', 'Film'], ['arsiv', 'Arşiv'], ['grup', 'Grup'], ['yildiz', 'Yıldızlar'], ['profil', 'Profil']];
+const nav = document.createElement('nav');
+nav.setAttribute('aria-label', 'Bölümler');
+nav.innerHTML = tabs.map(([k, l]) => `<a href="#${k}">${k === 'grup' ? `<img src="icons/logo.png" width="66" height="66" alt="${l}" decoding="sync">` : `${icon(k)}<span>${l}</span>`}</a>`).join('');
+// Sayfayı çizer. Daha önce açılmış görseller yeniden yüklenmez, aynı öğe taşınır; böylece geçişte titremezler.
+const pics = new Map();
+function paint(html, tab) {
+  const t = document.createElement('template'), used = new Set(), moves = [];
+  t.innerHTML = html;
+  for (const img of t.content.querySelectorAll('img')) {
+    const src = img.getAttribute('src'), pool = pics.get(src) || pics.set(src, []).get(src);
+    const old = pool.find(p => !used.has(p) && p.complete && p.naturalWidth);
+    if (!old) { img.decoding = 'sync'; used.add(img); pool.push(img); continue; }
+    for (const a of [...old.attributes]) if (!['src', 'decoding'].includes(a.name) && !img.hasAttribute(a.name)) old.removeAttribute(a.name);
+    for (const a of img.attributes) if (a.name !== 'src') old.setAttribute(a.name, a.value);
+    const gap = document.createElement('i');
+    used.add(old); img.replaceWith(gap); moves.push([gap, old]);
+  }
+  for (const [src, pool] of pics) pics.set(src, pool.filter(p => used.has(p) || p.complete && p.naturalWidth));
+  app.replaceChildren(t.content);
+  for (const [gap, old] of moves) gap.replaceWith(old);   // şablona konan görsel baştan yüklenir, o yüzden en son yerleşir
+  if (!tab) return nav.remove();
+  for (const a of nav.children) a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  if (!nav.isConnected) app.after(nav);
+}
 function render() {
-  if (!S) { revealAt = null; app.innerHTML = viewAuth(); return; }
+  if (!S) { revealAt = null; paint(viewAuth()); return; }
   if (S.me.isMod) localStorage.setItem(INVITE, S.inviteCode);   // kendi yenilediği kodla yeniden girebilsin
-  if (!S.me.bg) { revealAt = null; app.innerHTML = viewWelcome(); return; }
+  if (!S.me.bg) { revealAt = null; paint(viewWelcome()); return; }
   const [route, id] = location.hash.slice(1).split('/');
   const key = routes[route] ? route : 'film';
-  const tabs = [['film', 'Film'], ['arsiv', 'Arşiv'], ['grup', 'Grup'], ['yildiz', 'Yıldızlar'], ['profil', 'Profil']];
   const tab = !id ? key : key === 'film' ? (S.films.some(f => f.id === id && !over(f)) ? 'film' : 'arsiv') : id === S.me.id ? 'profil' : 'grup';
   const moved = location.hash !== lastRoute;
   if (moved && lastRoute !== null) spots.set(lastRoute, scrollY);
   if (moved && toTop === '#arsiv' && toTop === location.hash) query = '';
   // Yönet yalnızca başkanlarda, ana sayfaların sağ üstünde durur; alt bar herkeste aynıdır.
   const manage = S.me.isMod && !id && key !== 'yonet' ? `<a class="manage" href="#yonet">${icon('yonet')}<span>Yönet</span></a>` : '';
-  app.innerHTML = (id && key === 'film' ? viewFilm(id) : routes[key](id)).replace('</header>', () => manage + '</header>') +
-    `<nav aria-label="Bölümler">${tabs.map(([k, l]) => `<a href="#${k}" ${k === tab ? 'aria-current="page"' : ''}>${k === 'grup' ? '<img src="icons/logo.png" width="58" height="58" alt="">' : icon(k)}<span>${l}</span></a>`).join('')}</nav>`;
+  paint((id && key === 'film' ? viewFilm(id) : routes[key](id)).replace('</header>', () => manage + '</header>'), tab);
   const next = S.films.flatMap(f => [f.startAt, f.rateAt]).map(t => t && +new Date(t)).filter(t => t > now());
   revealAt = next.length ? Math.min(...next) : null;
   if (moved) { scrollTo(0, toTop === location.hash ? 0 : spots.get(location.hash) || 0); lastRoute = location.hash; toTop = ''; }
