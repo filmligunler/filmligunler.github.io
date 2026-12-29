@@ -141,12 +141,19 @@ export const store = {
     save();
   },
 
-  async setPlan(filmId, choice) {
-    const u = user();
+  async setPlan(filmId, choice, seat) {
+    const u = user(), mine = p => p.filmId === filmId && p.memberId === u.id;
     if (revealed(film(filmId))) fail('Bu filmin haftası bitti.');
-    db.plans = (db.plans || []).filter(p => p.filmId !== filmId || p.memberId !== u.id);
-    if (choice) db.plans.push({ filmId, memberId: u.id, choice });
+    const old = (db.plans || []).find(mine), others = (db.plans || []).filter(p => !mine(p)), taken = others.filter(p => p.filmId === filmId && p.choice === 'yes').map(p => p.seat);
+    if (choice === 'yes') {
+      seat ??= old?.seat;
+      if (seat == null) for (seat = 0; taken.includes(seat);) seat++;
+      if (taken.includes(seat)) fail('Bu koltuk az önce doldu, başka bir yer seç.');
+    } else seat = null;
+    db.plans = others;
+    if (choice) db.plans.push({ filmId, memberId: u.id, choice, seat });
     save();
+    return seat;
   },
   async setRating(memberId, filmId, score, comment) {
     mod(); member(memberId); checkScore(score);

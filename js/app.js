@@ -106,36 +106,58 @@ const closing = f => f.closeAt ? `<p class="hint">Puanlama ${new Date(f.closeAt)
 
 // Anket kartı haftanın filminde ve pazartesi duyurulan filmde durur. Yalnızca "İzleyeceğim" puan ve yorumu açar; "İzledim" semboliktir.
 const CHOICES = [['yes', 'İzleyeceğim'], ['no', 'İzlemeyeceğim'], ['seen', 'İzledim']];
-// İşaretleme sırasıyla gelir (sunucu öyle sıralar); yeni gelen sıradaki boş koltuğa oturur, kimsenin yeri değişmez.
+// İşaretleme sırasıyla gelir; sunucu öyle sıralar.
 const votersOf = (f, choice) => (S.plans || []).filter(p => p.filmId === f.id && p.choice === choice).map(p => active().find(m => m.id === p.memberId)).filter(Boolean);
 // Koltuklar en çok beşerli sıralara bölünür, uzun sıralar ortada: 13 kişi 4, 5, 4.
 function seatRows(n) {
   const rows = Math.ceil(n / 5), base = Math.floor(n / rows), extra = n % rows, from = Math.floor((rows - extra) / 2);
   return Array.from({ length: rows }, (_, i) => base + (i >= from && i < from + extra ? 1 : 0));
 }
+// Koltuk no → üye. Herkes seçtiği yerde; koltuğu olmayan ya da yeri kapılmış olan ilk boşa oturur.
+function hallOf(f) {
+  const at = [], rest = [];
+  // Kendi yerimi sunucu az önce söyledi, başkalarınınki eskimiş olabilir: önce ben otururum.
+  for (const m of votersOf(f, 'yes').sort((a, b) => (b.id === S.me.id) - (a.id === S.me.id))) { const s = S.plans.find(p => p.filmId === f.id && p.memberId === m.id).seat; if (s == null || at[s]) rest.push(m); else at[s] = m; }
+  for (const m of rest) { let s = 0; while (at[s]) s++; at[s] = m; }
+  const rows = seatRows(Math.max(active().length, at.length));
+  const place = s => { let r = 0; while (s >= rows[r]) s -= rows[r++]; return [r + 1, s + 1]; };
+  return { at, rows, place, seatOf: id => at.findIndex(m => m?.id === id) };
+}
 function planCard(f) {
   if (over(f) || ![S.current, coming()?.id].includes(f.id)) return '';
-  const p = planOf(f), going = votersOf(f, 'yes'), empty = active().length - going.length;
-  const pick = (k, extra = '') => `<button type="button" data-act="plan" data-id="${esc(f.id)}/${k}" aria-pressed="${p === k}"><span>${CHOICES.find(c => c[0] === k)[1]}</span>${extra}</button>`;
-  let at = 0;
-  const hall = seatRows(active().length).map(n => `<div>${Array.from({ length: n }, () => { const m = going[at++]; return `<i class="seat${m?.id === S.me.id ? ' me' : ''}">${m ? avatar(m) : ''}</i>`; }).join('')}</div>`).join('');
+  const p = planOf(f), id = esc(f.id), h = hallOf(f), me = self();
+  const pick = (k, extra = '') => `<button type="button" data-act="plan" data-id="${id}/${k}" aria-pressed="${p === k}"><span>${CHOICES.find(c => c[0] === k)[1]}</span>${extra}</button>`;
+  const seat = s => {
+    const m = h.at[s], [row, no] = h.place(s);
+    return m ? `<i class="seat${m.id === me.id ? ' me' : ''}" aria-hidden="true">${avatar(m)}</i>` : `<button type="button" class="seat" data-act="plan" data-id="${id}/yes/${s}" aria-label="${row}. sıra ${no}. koltuk, boş"></button>`;
+  };
+  let n = 0;
+  const seats = h.rows.map(len => `<div>${Array.from({ length: len }, () => seat(n++)).join('')}</div>`).join('');
   const side = k => { const ms = votersOf(f, k); return `<div class="side${p === k ? ' on' : ''}">${pick(k)}${ms.length ? `<div class="faces">${ms.map(m => avatar(m)).join('')}</div>` : ''}</div>`; };
-  return `<section class="poll" data-act="plans" data-id="${esc(f.id)}"><h2>Yerini al</h2>
-    <div class="hall"><div class="screen"></div><small>perde</small><div class="seats" aria-hidden="true">${hall}</div><div class="cut"></div>${pick('yes', `<small>${p === 'yes' ? 'Yerin ayrıldı' : `${empty} boş koltuk`}</small>`)}</div>
+  const [row, no] = p === 'yes' ? h.place(h.seatOf(me.id)) : [];
+  const pass = p === 'yes' ? `<div class="pass">${ticket(`${avatar(me)}<div><small>1 kişilik bilet</small><h3>${esc(f.title)}</h3><p>${f.startAt || f.rateAt ? `${talkDay(f)}, ${hours(f)}` : 'Günü belli değil'}</p><b class="stamp">İzleyeceğim</b></div>`,
+    `<p><small>${row}. sıra</small>${no}. koltuk</p><i class="bars" aria-hidden="true"></i>`)}${btn('plan', 'Bileti iade et', 'quiet', `data-id="${id}/yes"`)}</div>` : pick('yes', '<small>Biletini al</small>');
+  return `<section class="poll" data-act="plans" data-id="${id}"><h2>Yerini al</h2>
+    <div class="hall"><div class="screen">Perde</div><div class="seats">${seats}</div></div>${pass}
     <div class="sides">${side('no')}${side('seen')}</div>
-    ${btn('plans', 'Kimler işaretledi?', 'quiet', `data-id="${esc(f.id)}"`)}</section>`;
+    ${btn('plans', 'Kimler işaretledi?', 'quiet', `data-id="${id}"`)}</section>`;
 }
 function planSheet(id) {
-  const f = S.films.find(f => f.id === id), none = active().filter(m => !planOf(f, m.id)).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  const groups = [...CHOICES.map(([k, text]) => [text, votersOf(f, k).sort((a, b) => a.name.localeCompare(b.name, 'tr'))]), ...(S.me.isMod ? [['Henüz işaretlemedi', none]] : [])].filter(([, ms]) => ms.length);
-  openSheet('Kimler işaretledi?', `<p class="sub">${esc(f.title)}</p>` + (groups.map(([t, ms]) => `<h3>${t} (${ms.length})</h3><ul class="rows">${ms.map(m => `<li class="still">${avatar(m)}<span class="t">${esc(m.name)}</span></li>`).join('')}</ul>`).join('') || '<p>Henüz kimse işaretlemedi.</p>'));
+  const f = S.films.find(f => f.id === id), h = hallOf(f), abc = ms => ms.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  const groups = [['İzleyeceğim', h.at.filter(Boolean), m => { const [r, n] = h.place(h.seatOf(m.id)); return `<small>${r}. sıra</small>${n}. koltuk`; }],
+    ['İzlemeyeceğim', abc(votersOf(f, 'no')), () => 'İzlemiyor'], ['İzledim', abc(votersOf(f, 'seen')), () => 'İzledi'],
+    ...(S.me.isMod ? [['Henüz işaretlemedi', abc(active().filter(m => !planOf(f, m.id))), () => 'Bekleniyor']] : [])].filter(([, ms]) => ms.length);
+  openSheet('Kimler işaretledi?', `<p class="sub">${esc(f.title)}</p>` + (groups.map(([t, ms, stub]) => `<h3>${t} (${ms.length})</h3><ul class="stubs${t === 'İzleyeceğim' ? '' : ' pale'}">${ms.map(m => `<li>${avatar(m)}<span>${esc(m.name)}</span><b>${stub(m)}</b></li>`).join('')}</ul>`).join('') || '<p>Henüz kimse işaretlemedi.</p>'));
 }
 // İşaret ekranda hemen değişir, sunucuya arkadan yazılır. Arka arkaya dokunulursa yalnızca son hâli gider.
 const planWants = new Map();
 let planJob = null, planSeq = 0;   // planSeq: işaretlenirken yola çıkmış eski veri ekrana basılmasın
 async function sendPlans() {
   try {
-    while (planWants.size) { const [[film, choice]] = planWants; planWants.delete(film); await store.setPlan(film, choice); }
+    while (planWants.size) { const [[film, [choice, seat]]] = planWants; planWants.delete(film);
+      const got = await store.setPlan(film, choice, seat), mine = S.plans.find(p => p.filmId === film && p.memberId === S.me.id);
+      if (!planWants.has(film) && mine && mine.seat !== got) { mine.seat = got; shown = digest(S); render(); }   // o koltuk bu arada dolmuş, sunucu yandakini verdi
+    }
     planJob = null;
   } catch (e) {            // yazılamadı: gerçek duruma dön ve söyle
     planWants.clear(); planJob = null;
@@ -144,14 +166,14 @@ async function sendPlans() {
   }
 }
 function votePlan(key) {
-  const [film, k] = key.split('/'), f = S.films.find(f => f.id === film), choice = planOf(f) === k ? null : k;
+  const [film, k, n] = key.split('/'), f = S.films.find(f => f.id === film), before = planOf(f), choice = !n && before === k ? null : k, seat = n ? +n : null;
   S.plans = (S.plans || []).filter(p => p.filmId !== film || p.memberId !== S.me.id);
-  if (choice) S.plans.push({ filmId: film, memberId: S.me.id, choice });
+  if (choice) S.plans.push({ filmId: film, memberId: S.me.id, choice, seat });
   const keys = document.activeElement?.matches('.poll button:focus-visible');   // klavyeyle gezen yerini kaybetmesin
   shown = digest(S); render();
-  if (keys) document.querySelector(`[data-act=plan][data-id="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
-  if (choice === 'yes') $('.seat.me')?.classList.add('sit');
-  planWants.set(film, choice); planSeq++;
+  if (keys) document.querySelector(`[data-act=plan][data-id="${CSS.escape(`${film}/${k}`)}"]`)?.focus({ preventScroll: true });
+  if (choice === 'yes') { $('.seat.me')?.classList.add('sit'); if (before !== 'yes') $('.pass')?.classList.add('fresh'); }
+  planWants.set(film, [choice, seat]); planSeq++;
   planJob ||= sendPlans();
 }
 

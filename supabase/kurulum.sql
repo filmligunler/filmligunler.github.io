@@ -91,6 +91,13 @@ begin
       where f.rate_at is null or f.rate_at > now() on conflict do nothing;
   end if;
 end $$;
+-- Koltuk numarası (0'dan başlar), yalnızca "izleyeceğim" diyenlerde dolu. Eski işaretler sırayla oturtulur.
+alter table fg.plans add column if not exists seat int;
+update fg.plans p set seat = x.n from (
+  select q.film_id, q.member_id, row_number() over (partition by q.film_id order by m.active desc, q.at, q.member_id) - 1 as n
+    from fg.plans q join fg.members m on m.id = q.member_id where q.choice = 'yes'
+) x where p.film_id = x.film_id and p.member_id = x.member_id and p.choice = 'yes'
+  and exists (select 1 from fg.plans z where z.film_id = p.film_id and z.choice = 'yes' and z.seat is null);
 create table if not exists fg.stars (
   id uuid primary key default gen_random_uuid(),
   member_id uuid not null references fg.members on delete cascade,
@@ -237,7 +244,7 @@ begin
                   from fg.ratings r join fg.films f on f.id = r.film_id where coalesce(f.start_at, f.rate_at) <= now() or r.member_id = u.id),
     'rated', (select coalesce(jsonb_object_agg(x.film_id, x.ids), '{}') from
                 (select r.film_id, jsonb_agg(r.member_id order by r.member_id) ids from fg.ratings r group by r.film_id) x),
-    'plans', (select coalesce(jsonb_agg(jsonb_build_object('filmId', p.film_id, 'memberId', p.member_id, 'choice', p.choice, 'going', case p.choice when 'yes' then true when 'no' then false end) order by p.film_id, p.at, p.member_id), '[]')
+    'plans', (select coalesce(jsonb_agg(jsonb_build_object('filmId', p.film_id, 'memberId', p.member_id, 'choice', p.choice, 'seat', p.seat, 'going', case p.choice when 'yes' then true when 'no' then false end) order by p.film_id, p.at, p.member_id), '[]')
                 from fg.plans p join fg.films f on f.id = p.film_id where f.rate_at is null or f.rate_at > now()),
     'stars', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'memberId', member_id, 'reason', reason, 'delta', delta, 'at', at) order by at, id), '[]') from fg.stars),
     'news', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'text', text, 'at', at) order by at, id), '[]') from fg.news));
@@ -304,18 +311,34 @@ begin
   end if;
 end $$;
 
--- p_choice null: işaret kaldırılır.
-create or replace function public.fg_set_plan(p_token text, p_film uuid, p_choice text) returns void
+-- p_choice null: işaret kaldırılır. p_seat null: oturduğu yerde kalır, yeni geldiyse ilk boş koltuğa oturur. Oturduğu koltuğu döndürür.
+create or replace function public.fg_set_plan(p_token text, p_film uuid, p_choice text, p_seat int) returns int
 language plpgsql volatile security definer set search_path = '' as $$
-declare u fg.members := fg.me(p_token);
+declare u fg.members := fg.me(p_token); s int := p_seat; taken int[]; total int;
 begin
-  if not exists (select 1 from fg.films where id = p_film and (rate_at is null or rate_at > now())) then raise exception 'Bu filmin haftası bitti.'; end if;
-  if p_choice is null then delete from fg.plans where film_id = p_film and member_id = u.id; return; end if;
+  -- Film satırı kilitlenir: aynı koltuğa aynı anda dokunan iki kişiden ilki oturur.
+  perform 1 from fg.films where id = p_film and (rate_at is null or rate_at > now()) for update;
+  if not found then raise exception 'Bu filmin haftası bitti.'; end if;
+  if p_choice is null then delete from fg.plans where film_id = p_film and member_id = u.id; return null; end if;
   if p_choice not in ('yes', 'no', 'seen') then raise exception 'Bir seçim yap.'; end if;
-  insert into fg.plans (film_id, member_id, choice) values (p_film, u.id, p_choice)
-    on conflict (film_id, member_id) do update set choice = excluded.choice, at = now();
+  if p_choice = 'yes' then
+    select coalesce(array_agg(p.seat) filter (where p.seat is not null), '{}') into taken
+      from fg.plans p join fg.members m on m.id = p.member_id where p.film_id = p_film and p.choice = 'yes' and m.active and p.member_id <> u.id;
+    select count(*) into total from fg.members where active;
+    if s is null then
+      select p.seat into s from fg.plans p where p.film_id = p_film and p.member_id = u.id and p.choice = 'yes' and p.seat <> all(taken);
+      if s is null then select min(n) into s from generate_series(0, total) n where n <> all(taken); end if;
+    elsif s < 0 or s >= greatest(total, (select coalesce(max(t), 0) + 1 from unnest(taken) t)) then raise exception 'Böyle bir koltuk yok.';
+    elsif s = any(taken) then raise exception 'Bu koltuk az önce doldu, başka bir yer seç.';
+    end if;
+  else s := null; end if;
+  insert into fg.plans (film_id, member_id, choice, seat) values (p_film, u.id, p_choice, s)
+    on conflict (film_id, member_id) do update set choice = excluded.choice, seat = excluded.seat, at = now();
+  return s;
 end $$;
 -- Telefonunda eski sürüm açık kalanlar için.
+create or replace function public.fg_set_plan(p_token text, p_film uuid, p_choice text) returns void
+language plpgsql volatile security definer set search_path = '' as $$ begin perform public.fg_set_plan(p_token, p_film, p_choice, null::int); end $$;
 create or replace function public.fg_set_plan(p_token text, p_film uuid, p_going boolean) returns void
 language sql volatile security definer set search_path = '' as
 $$ select public.fg_set_plan(p_token, p_film, p_choice => case when p_going then 'yes' else 'no' end) $$;
