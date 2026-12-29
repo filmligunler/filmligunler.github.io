@@ -106,17 +106,28 @@ const closing = f => f.closeAt ? `<p class="hint">Puanlama ${new Date(f.closeAt)
 
 // Anket kartı haftanın filminde ve pazartesi duyurulan filmde durur. Yalnızca "İzleyeceğim" puan ve yorumu açar; "İzledim" semboliktir.
 const CHOICES = [['yes', 'İzleyeceğim'], ['no', 'İzlemeyeceğim'], ['seen', 'İzledim']];
-const votersOf = (f, choice) => active().filter(m => planOf(f, m.id) === choice).sort((a, b) => (b.id === S.me.id) - (a.id === S.me.id) || a.name.localeCompare(b.name, 'tr'));
+// İşaretleme sırasıyla gelir (sunucu öyle sıralar); yeni gelen sıradaki boş koltuğa oturur, kimsenin yeri değişmez.
+const votersOf = (f, choice) => (S.plans || []).filter(p => p.filmId === f.id && p.choice === choice).map(p => active().find(m => m.id === p.memberId)).filter(Boolean);
+// Koltuklar en çok beşerli sıralara bölünür, uzun sıralar ortada: 13 kişi 4, 5, 4.
+function seatRows(n) {
+  const rows = Math.ceil(n / 5), base = Math.floor(n / rows), extra = n % rows, from = Math.floor((rows - extra) / 2);
+  return Array.from({ length: rows }, (_, i) => base + (i >= from && i < from + extra ? 1 : 0));
+}
 function planCard(f) {
   if (over(f) || ![S.current, coming()?.id].includes(f.id)) return '';
-  const p = planOf(f);
-  return `<section class="poll" data-act="plans" data-id="${esc(f.id)}"><h2>İzleyecek misin?</h2>${CHOICES.map(([k, text]) => { const ms = votersOf(f, k);
-    return `<div class="opt"><button type="button" data-act="plan" data-id="${esc(f.id)}/${k}" aria-pressed="${p === k}"><i></i><span>${text}</span>${ms.length ? `<b>${ms.length}</b>` : ''}</button>${ms.length ? `<div class="faces">${ms.map(m => avatar(m)).join('')}</div>` : ''}</div>`; }).join('')}
+  const p = planOf(f), going = votersOf(f, 'yes'), empty = active().length - going.length;
+  const pick = (k, extra = '') => `<button type="button" data-act="plan" data-id="${esc(f.id)}/${k}" aria-pressed="${p === k}"><span>${CHOICES.find(c => c[0] === k)[1]}</span>${extra}</button>`;
+  let at = 0;
+  const hall = seatRows(active().length).map(n => `<div>${Array.from({ length: n }, () => { const m = going[at++]; return `<i class="seat${m?.id === S.me.id ? ' me' : ''}">${m ? avatar(m) : ''}</i>`; }).join('')}</div>`).join('');
+  const side = k => { const ms = votersOf(f, k); return `<div class="side${p === k ? ' on' : ''}">${pick(k)}${ms.length ? `<div class="faces">${ms.map(m => avatar(m)).join('')}</div>` : ''}</div>`; };
+  return `<section class="poll" data-act="plans" data-id="${esc(f.id)}"><h2>Yerini al</h2>
+    <div class="hall"><div class="screen"></div><small>perde</small><div class="seats" aria-hidden="true">${hall}</div><div class="cut"></div>${pick('yes', `<small>${p === 'yes' ? 'Yerin ayrıldı' : `${empty} boş koltuk`}</small>`)}</div>
+    <div class="sides">${side('no')}${side('seen')}</div>
     ${btn('plans', 'Kimler işaretledi?', 'quiet', `data-id="${esc(f.id)}"`)}</section>`;
 }
 function planSheet(id) {
   const f = S.films.find(f => f.id === id), none = active().filter(m => !planOf(f, m.id)).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  const groups = [...CHOICES.map(([k, text]) => [text, votersOf(f, k)]), ...(S.me.isMod ? [['Henüz işaretlemedi', none]] : [])].filter(([, ms]) => ms.length);
+  const groups = [...CHOICES.map(([k, text]) => [text, votersOf(f, k).sort((a, b) => a.name.localeCompare(b.name, 'tr'))]), ...(S.me.isMod ? [['Henüz işaretlemedi', none]] : [])].filter(([, ms]) => ms.length);
   openSheet('Kimler işaretledi?', `<p class="sub">${esc(f.title)}</p>` + (groups.map(([t, ms]) => `<h3>${t} (${ms.length})</h3><ul class="rows">${ms.map(m => `<li class="still">${avatar(m)}<span class="t">${esc(m.name)}</span></li>`).join('')}</ul>`).join('') || '<p>Henüz kimse işaretlemedi.</p>'));
 }
 // İşaret ekranda hemen değişir, sunucuya arkadan yazılır. Arka arkaya dokunulursa yalnızca son hâli gider.
@@ -139,6 +150,7 @@ function votePlan(key) {
   const keys = document.activeElement?.matches('.poll button:focus-visible');   // klavyeyle gezen yerini kaybetmesin
   shown = digest(S); render();
   if (keys) document.querySelector(`[data-act=plan][data-id="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  if (choice === 'yes') $('.seat.me')?.classList.add('sit');
   planWants.set(film, choice); planSeq++;
   planJob ||= sendPlans();
 }
