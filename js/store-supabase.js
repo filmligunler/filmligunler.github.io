@@ -102,7 +102,9 @@ export const store = {
     return s;
   },
   saveRating: (id, score, comment) => call('save_rating', { p_film: id, p_score: score, p_comment: comment }),
-  saveFilm: d => call('save_film', { ...filmArgs(d), p_start_at: d.startAt || null, p_day: d.day || null }),
+  setRating: (member, film, score, comment) => call('set_rating', { p_member: member, p_film: film, p_score: score, p_comment: comment }),
+  setPastOpen: on => call('set_past_open', { p_open: on }),
+  saveFilm: d => call('save_film', { ...filmArgs(d), p_start_at: d.startAt || null, p_day: d.day || null, p_close_at: d.closeAt || null }),
   saveOldFilm: d => call('save_old_film', { ...filmArgs(d), p_ratings: d.ratings }),
   deleteFilm: id => call('delete_film', { p_id: id }),
   addStar: (id, reason) => call('add_star', { p_member: id, p_reason: reason }),

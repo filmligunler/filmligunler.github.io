@@ -79,6 +79,10 @@ const orderOf = f => timeOf(f) ?? Math.min(Infinity, ...db.films.filter(x => !re
 const queue = () => db.films.filter(f => !revealed(f)).sort((a, b) => (orderOf(a) === orderOf(b) ? 0 : orderOf(a) - orderOf(b)) || (timeOf(a) != null) - (timeOf(b) != null) || a.addedAt.localeCompare(b.addedAt));
 const shared = f => !!f.rateAt && new Date(f.startAt || f.rateAt) <= new Date();   // puanlar herkese açık mı
 const talking = f => f.startAt && new Date(f.startAt) <= new Date();
+// Kurallar kurulum.sql içindeki can_rate ile aynı.
+const canRate = (f, current) => { const left = f.closeAt && new Date(f.closeAt) > new Date(); return revealed(f) ? !!left || db.pastOpen !== false : f.id === current?.id && (!f.closeAt || left); };
+const currentFilm = () => { const next = queue(); return next.find(talking) || next[0]; };
+const checkScore = score => { const steps = (score - CONFIG.scoreMin) / CONFIG.scoreStep; if (!(score >= CONFIG.scoreMin && score <= CONFIG.scoreMax) || Math.abs(steps - Math.round(steps)) > 1e-6) fail('Önce puanını seç.'); };
 function freeName(name, self) {
   name = cleanName(name);
   if (!name || [...name].length > 25) fail('İsim 1 ile 25 karakter arasında olmalı.');
@@ -108,7 +112,7 @@ export const store = {
     const u = me();
     if (!u) return null;
     const next = queue(), films = [...db.films.filter(revealed).sort((a, b) => a.rateAt.localeCompare(b.rateAt)), ...next];
-    const current = next.find(talking) || next[0];
+    const current = currentFilm();
     const open = new Set(films.filter(shared).map(f => f.id));
     const rated = {};
     for (const r of db.ratings) (rated[r.filmId] ||= []).push(r.memberId);
@@ -116,7 +120,8 @@ export const store = {
       me: { id: u.id, name: u.name, isMod: u.isMod, bg: u.bg },
       inviteCode: u.isMod ? db.inviteCode : null,
       members: db.members.map(({ art, ...m }) => ({ ...m, img: artUrl(art) })),
-      films, current: current?.id || null,
+      pastOpen: u.isMod ? db.pastOpen !== false : null,
+      films: films.map(f => ({ ...f, canRate: canRate(f, current), closeAt: u.isMod ? f.closeAt : null })), current: current?.id || null,
       ratings: db.ratings.filter(r => open.has(r.filmId) || r.memberId === u.id),
       rated, stars: db.stars, news: db.news,
     });
@@ -124,8 +129,8 @@ export const store = {
 
   async saveRating(filmId, score, comment) {
     const u = user(), f = film(filmId);
-    const steps = (score - CONFIG.scoreMin) / CONFIG.scoreStep;
-    if (!(score >= CONFIG.scoreMin && score <= CONFIG.scoreMax) || Math.abs(steps - Math.round(steps)) > 1e-6) fail('Önce puanını seç.');
+    if (!canRate(f, currentFilm())) fail('Bu filmin puanlaması kapandı.');
+    checkScore(score);
     const old = db.ratings.find(r => r.filmId === filmId && r.memberId === u.id);
     if (old && shared(f)) fail('Puanlar açıldı, puanın artık değiştirilemez.');
     comment = comment.trim().slice(0, 1000);
@@ -134,16 +139,27 @@ export const store = {
     save();
   },
 
+  async setRating(memberId, filmId, score, comment) {
+    mod(); member(memberId); checkScore(score);
+    if (!revealed(film(filmId))) fail('Yalnızca geçmişteki filmlerin puanı düzenlenebilir.');
+    const old = db.ratings.find(r => r.filmId === filmId && r.memberId === memberId);
+    comment = comment.trim().slice(0, 1000);
+    if (old) Object.assign(old, { score, comment }); else db.ratings.push({ filmId, memberId, score, comment });
+    save();
+  },
+  async setPastOpen(on) { mod(); db.pastOpen = on; save(); },
+
   async saveFilm(data, isOld) {
     mod();
     const title = data.title.trim();
     if (!title) fail('Film adını yaz.');
     const old = data.id && film(data.id), done = old && revealed(old);
-    let { startAt = null, rateAt = null, day = null } = data;
-    if (!isOld && done) { if (rateAt !== old.rateAt) fail('Yorumlaması bitmiş filmin zamanı değiştirilemez.'); ({ startAt, day } = old); }
+    let { startAt = null, rateAt = null, day = null, closeAt = null } = data, openEnd = !!startAt && !rateAt;
+    if (openEnd) rateAt = new Date(+new Date(startAt) + DAY).toISOString();
+    if (!isOld && done) { if (rateAt !== old.rateAt) fail('Yorumlaması bitmiş filmin zamanı değiştirilemez.'); ({ startAt, day, openEnd } = old); }
     else if (!isOld && rateAt && new Date(rateAt) <= new Date()) fail('Yorumlama bitişi ileri bir saat olmalı.');
     else if (startAt && !(rateAt > startAt)) fail('Yorumlama bitişi başlangıçtan sonra olmalı.');
-    const f = { title, director: data.director.trim(), year: data.year || null, minutes: data.minutes || null, note: data.note.trim(), genre: data.genre.trim(), overview: data.overview.trim(), imdbId: data.imdbId, imdbRating: data.imdbRating || null, poster: data.poster || '', startAt, rateAt, day, addedAt: old ? old.addedAt : new Date().toISOString(), old: isOld || !!(old && old.old) };
+    const f = { title, director: data.director.trim(), year: data.year || null, minutes: data.minutes || null, note: data.note.trim(), genre: data.genre.trim(), overview: data.overview.trim(), imdbId: data.imdbId, imdbRating: data.imdbRating || null, poster: data.poster || '', startAt, rateAt, day, openEnd: !!openEnd, closeAt, addedAt: old ? old.addedAt : new Date().toISOString(), old: isOld || !!(old && old.old) };
     const before = structuredClone(db.films);
     const fid = old ? old.id : id();
     if (old) Object.assign(old, f); else db.films.push({ id: fid, ...f });

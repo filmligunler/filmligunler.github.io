@@ -13,12 +13,13 @@ let revealAt = null;        // yorumlamanın başlayacağı ya da biteceği an; 
 /* ---------- veri yardımcıları ---------- */
 const now = () => Date.now() + (S?.skew || 0);   // sunucu saatine göre; telefonun saati yanlış olabilir
 // startAt–rateAt yorumlama aralığı. Boşsa henüz belli değil. Başlayınca puanlar herkese açılır (open), bitince sıradaki filme geçilir (over).
+// openEnd: bitiş saati yazılmadı; rateAt başlangıçtan bir gün sonrasıdır ve ekranda gösterilmez.
 const over = f => !!f.rateAt && new Date(f.rateAt) <= now();
 const open = f => !!f.rateAt && new Date(f.startAt || f.rateAt) <= now();
 const UNKNOWN = 'Belli değil';
 const dayOf = f => f.startAt || f.rateAt || (f.day ? `${f.day}T12:00` : '');
 const talkDay = f => dayOf(f) ? weekday(dayOf(f)) : UNKNOWN;
-const hours = f => !f.rateAt ? UNKNOWN : f.startAt ? `${clock(f.startAt)} – ${clock(f.rateAt)}` : `${clock(f.rateAt)} bitiş`;
+const hours = f => !f.rateAt ? UNKNOWN : f.openEnd ? clock(f.startAt) : f.startAt ? `${clock(f.startAt)} – ${clock(f.rateAt)}` : `${clock(f.rateAt)} bitiş`;
 const slot = f => !dayOf(f) ? UNKNOWN : f.rateAt ? `${talkDay(f)}, ${hours(f)}` : `${talkDay(f)}, saati belli değil`;
 const name = id => S.members.find(m => m.id === id)?.name || 'Eski üye';
 const active = () => S.members.filter(m => m.active);
@@ -86,20 +87,25 @@ function countdown(f) {
 }
 
 const filmTicket = f => ticket(`<div class="arch">${poster(f, 'hero')}</div>${facts(f)}`,
-  `<p><small>Yorumlama günü</small>${talkDay(f)}</p><p><small>Saat aralığı</small>${hours(f)}</p>`);
-const soon = f => f.rateAt && !over(f) ? `<p class="hint soon">${open(f) ? 'Yorumlama başladı, bitmesine' : 'Yorumlamanın başlamasına'} <b id="count">${countdown(f)}</b> kaldı.</p>` : '';
+  `<p><small>Yorumlama günü</small>${talkDay(f)}</p><p><small>${f.openEnd ? 'Saati' : 'Saat aralığı'}</small>${hours(f)}</p>`);
+const soon = f => f.rateAt && !over(f) ? `<p class="hint soon">${open(f) && f.openEnd ? 'Yorumlama başladı.' : `${open(f) ? 'Yorumlama başladı, bitmesine' : 'Yorumlamanın başlamasına'} <b id="count">${countdown(f)}</b> kaldı.`}</p>` : '';
 
 function results(f) {
   const rs = ratingsOf(f).sort((a, b) => b.score - a.score), m = mean(f);
   return ticket(`<div class="arch">${poster(f, 'hero')}</div>${facts(f)}`,
-    `<p><small>Tarih</small>${day(f.rateAt)}</p><p><small>Puan veren</small>${rs.length} kişi</p>`) + soon(f) +
+    `<p><small>Tarih</small>${day(dayOf(f))}</p><p><small>Puan veren</small>${rs.length} kişi</p>`) + soon(f) +
     (m == null ? '' : `<div class="dial mean">${ring(m)}<div><b>${avg(m)}</b><small>grubun puanı</small></div></div>`) +
-    (rs.length ? `<ul class="rows votes">${rs.map(r => voter(f, r)).join('')}</ul>` : empty(over(f) ? 'Bu filme puan verilmedi' : 'Henüz puan verilmedi', 'İlk puanı sen verebilirsin.'));
+    (rs.length ? `<ul class="rows votes">${rs.map(r => voter(f, r)).join('')}</ul>` : empty(over(f) ? 'Bu filme puan verilmedi' : 'Henüz puan verilmedi', f.canRate === false ? '' : 'İlk puanı sen verebilirsin.'));
 }
+
+// Puanlama bitişini yalnızca başkanlar görür.
+const closing = f => f.closeAt ? `<p class="hint">Puanlama ${new Date(f.closeAt) > now() ? 'bitişi' : 'kapandı'}: ${when(f.closeAt)}. Bunu yalnızca başkanlar görür.</p>` : '';
 
 function ratingForm(f) {
   const old = mine(f), late = open(f);
   if (late ? old : f.id !== S.current) return '';
+  // Puanlama kapandıysa form sessizce kalkar; verilmiş puan sahibine görünmeye devam eder.
+  if (f.canRate === false) return old ? `<section><h2>Puanın</h2><ul class="rows votes">${voter(f, old)}</ul></section>` : '';
   const d = draft?.filmId === f.id ? draft : { score: old?.score ?? null, comment: old?.comment ?? '' };
   const mid = (CONFIG.scoreMin + CONFIG.scoreMax) / 2;
   const start = CONFIG.scoreMin + Math.round((mid - CONFIG.scoreMin) / CONFIG.scoreStep) * CONFIG.scoreStep;
@@ -120,7 +126,7 @@ const keepHeights = () => document.querySelectorAll('#list .co').forEach(e => he
 const filmRow = (f, lazy = false) => {
   const m = mean(f);
   const h = heights.get(`#film/${f.id}`);
-  return `<a class="co" href="#film/${f.id}"${h ? ` style="--h:${h}px"` : ''}><span class="in">${poster(f, 'mini', lazy === true)}<span class="t"><strong>${esc(f.title)}</strong>${f.director ? `<span>${esc(f.director)}</span>` : ''}<span>${day(f.rateAt)}</span></span><b>${m == null ? '–' : avg(m)}</b></span></a>`;
+  return `<a class="co" href="#film/${f.id}"${h ? ` style="--h:${h}px"` : ''}><span class="in">${poster(f, 'mini', lazy === true)}<span class="t"><strong>${esc(f.title)}</strong>${f.director ? `<span>${esc(f.director)}</span>` : ''}<span>${day(dayOf(f))}</span></span><b>${m == null ? '–' : avg(m)}</b></span></a>`;
 };
 
 /* ---------- ekranlar ---------- */
@@ -171,7 +177,7 @@ function viewFilm(id) {
   const link = over(f) ? back : `<a class="back" href="#film">${icon('geri')}Film</a>`;
   return `${head(open(f) ? 'Ne düşündük?' : f.id === S.current ? 'Haftanın bileti' : 'Sıradaki film', link)}<main>
   ${open(f) ? results(f) : filmTicket(f) + soon(f)}${f.note ? `<p class="note">${esc(f.note)}</p>` : ''}${plot(f)}${ratingForm(f)}
-  ${S.me.isMod ? `<div class="acts">${open(f) ? btn('share-results', 'Sonuçları paylaş', '', `data-id="${f.id}"`) : ''}${btn('film-form', 'Filmi düzenle', '', `data-id="${f.id}"`)}</div>` : ''}</main>`;
+  ${S.me.isMod ? `${closing(f)}<div class="acts">${open(f) ? btn('share-results', 'Sonuçları paylaş', '', `data-id="${f.id}"`) : ''}${btn('film-form', 'Filmi düzenle', '', `data-id="${f.id}"`)}</div>` : ''}</main>`;
 }
 
 const starList = id => S.stars.filter(s => s.memberId === id).sort((a, b) => b.at.localeCompare(a.at));
@@ -226,11 +232,24 @@ function viewGroup() {
 }
 
 const RECENT = 5;           // profilde görünen son film sayısı, kalanı "Tümünü gör" sayfasında
-const votedFilm = ({ f, r }, note = '') => `<li><a href="#film/${esc(f.id)}"><span class="thumb">${poster(f, 'mini')}</span><span class="t"><strong>${esc(f.title)}</strong><small>${note || day(f.rateAt)}</small>${r.comment ? `<span class="say">${esc(r.comment)}</span>` : ''}</span><span class="n">${num(r.score)}</span></a></li>`;
+const votedFilm = ({ f, r }, note = '', edit = '') => `<li${edit ? ' class="ed"' : ''}><a href="#film/${esc(f.id)}"><span class="thumb">${poster(f, 'mini')}</span><span class="t"><strong>${esc(f.title)}</strong><small>${note || day(dayOf(f))}</small>${r.comment ? `<span class="say">${esc(r.comment)}</span>` : ''}</span><span class="n">${num(r.score)}</span></a>${edit}</li>`;
+// Başkan, üyelerin geçmiş filmlerdeki puan ve yorumlarını düzenler ya da onlar adına ekler.
+const editVote = (id, x) => S.me.isMod ? votedFilm(x, '', `<button type="button" data-act="rate-for" data-id="${esc(id)}/${esc(x.f.id)}" aria-label="${esc(x.f.title)}, puanı düzenle">${icon('kalem')}</button>`) : votedFilm(x);
+const unrated = id => past().filter(f => !ratingsOf(f).some(r => r.memberId === id));
+const addVote = id => S.me.isMod && unrated(id).length ? btn('rate-for', 'Puan ekle', 'quiet', `data-id="${esc(id)}"`) : '';
+function rateSheet(key) {
+  const [id, film] = key.split('/'), f = S.films.find(f => f.id === film), r = f && ratingsOf(f).find(r => r.memberId === id);
+  openSheet(f ? 'Puanı düzenle' : 'Puan ekle', `<div class="total">${avatar(S.members.find(m => m.id === id))}<p><small>${f ? esc(name(id)) : 'Üye'}</small><span>${esc(f ? f.title : name(id))}</span></p></div>
+    <form data-form="rateFor" data-id="${esc(id)}">
+    ${f ? `<input type="hidden" name="film" value="${esc(f.id)}">` : `<label for="f-film">Film</label><select id="f-film" name="film" required><option value="">Film seç</option>${unrated(id).map(f => `<option value="${esc(f.id)}">${esc(f.title)}</option>`).join('')}</select>`}
+    ${field('score', 'Puanı', 'required inputmode="decimal" autocomplete="off" maxlength="4" placeholder="7,5 gibi"', r ? num(r.score) : '')}
+    <label for="f-comment">Yorumu <small>(isteğe bağlı)</small></label><textarea id="f-comment" name="comment" rows="4" maxlength="1000">${esc(r?.comment)}</textarea>
+    <button class="main">Kaydet</button></form>`);
+}
 function viewSeen(id = S.me.id) {
   const m = S.members.find(m => m.id === id), own = id === S.me.id, v = votesOf(id);
   return `${head(own ? 'İzlediklerin' : 'İzledikleri', `<a class="back" href="#profil${own ? '' : `/${esc(id)}`}">${icon('geri')}Profil</a>`)}<main>
-    ${m ? `<p class="sub mid">${own ? '' : `${esc(m.name)}, `}${v.length} film</p><ul class="rows">${v.map(x => votedFilm(x)).join('')}</ul>` : ''}</main>`;
+    ${m ? `<p class="sub mid">${own ? '' : `${esc(m.name)}, `}${v.length} film</p>${S.me.isMod && unrated(id).length ? `<div class="acts add">${btn('rate-for', 'Puan ekle', '', `data-id="${esc(id)}"`)}</div>` : ''}<ul class="rows">${v.map(x => editVote(id, x)).join('')}</ul>` : ''}</main>`;
 }
 function viewProfile(id = S.me.id) {
   const m = S.members.find(m => m.id === id), own = id === S.me.id, link = `<a class="back" href="#grup">${icon('geri')}Grup</a>`;
@@ -241,7 +260,7 @@ function viewProfile(id = S.me.id) {
     ${ticket(`${avatar(m)}<div><h2 class="xl">${esc(m.name)}</h2><p>${m.isMod ? 'Başkan' : m.active ? 'Üye' : 'Eski üye'}</p>${best ? `<p>En yüksek puanı: ${esc(best.f.title)}</p>` : ''}</div>`,
       stats([['Puanladığı', `${v.length} film`], ['Ortalaması', v.length ? avg(v.reduce((t, x) => t + x.r.score, 0) / v.length) : '–'], ['Topladığı', `${n} yıldız`]]), 'who-is')}
     ${secret ? `<section><h2>Bu hafta</h2><ul class="rows">${votedFilm({ f: cur, r: secret }, open(cur) ? 'Yorumlaması sürüyor' : 'Yorumlama başlayana kadar yalnızca sen görürsün')}</ul></section>` : ''}
-    <section><h2>${own ? 'İzlediklerin' : 'İzledikleri'}</h2>${v.length ? `<ul class="rows">${v.slice(0, RECENT).map(x => votedFilm(x)).join('')}</ul>${v.length > RECENT ? btn('seen', 'Tümünü gör', 'all', `data-id="${esc(id)}"`) : ''}` : `<p class="sub">${own ? 'Puan verdiğin filmler, sonuçları açılınca burada birikir.' : 'Sonuçları açılan bir filme henüz puan vermedi.'}</p>`}</section>
+    <section><div class="sec"><h2>${own ? 'İzlediklerin' : 'İzledikleri'}</h2>${addVote(id)}</div>${v.length ? `<ul class="rows">${v.slice(0, RECENT).map(x => editVote(id, x)).join('')}</ul>${v.length > RECENT ? btn('seen', 'Tümünü gör', 'all', `data-id="${esc(id)}"`) : ''}` : `<p class="sub">${own ? 'Puan verdiğin filmler, sonuçları açılınca burada birikir.' : 'Sonuçları açılan bir filme henüz puan vermedi.'}</p>`}</section>
     ${own ? `<section><h2>Hesabın</h2><ul class="rows">${[['name-form', 'Adını değiştir'], ['bg-form', 'Arka plan rengini değiştir']].map(([k, t]) => `<li><button type="button" data-act="${k}"><span class="t">${t}</span>${icon('ileri')}</button></li>`).join('')}<li><button type="button" data-act="logout"><span class="t">Çıkış yap</span>${icon('ileri')}</button></li></ul>${VERSION ? `<p class="hint">Sürüm ${VERSION}</p>` : ''}</section>` : S.me.isMod && !m.isMod && m.active ? btn('member', 'Üyeyi yönet', '', `data-id="${esc(id)}"`) : ''}</main>`;
 }
 
@@ -256,10 +275,11 @@ function viewManage() {
     <div class="acts big3">${btn('film-form', 'Film ekle', 'main')}${btn('star-form', 'Yıldız ver')}${active().some(m => starsOf(m.id)) ? btn('unstar-form', 'Yıldız sil') : ''}${btn('news-form', 'Duyuru yaz')}</div>
     <section><div class="sec"><h2>Bu hafta</h2>${cur ? btn('film-form', 'Filmi düzenle', 'quiet', `data-id="${cur.id}"`) : ''}</div>
       ${cur ? `${ticket(`<div class="arch small">${poster(cur, 'mini')}</div><div><h2>${esc(cur.title)}</h2><p>${talkDay(cur) === UNKNOWN ? 'Yorumlama günü belli değil' : talkDay(cur)}</p>${dayOf(cur) ? `<p>${cur.rateAt ? hours(cur) : 'Saati belli değil'}</p>` : ''}</div>`,
-        stats([[open(cur) ? 'Bitmesine' : 'Başlamasına', cur.rateAt ? `<span id="count">${countdown(cur)}</span>` : UNKNOWN], ['Puan veren', `${total - wait.length} kişi`], ['Beklenen', `${wait.length} kişi`]]))}
-      <p class="wait">${wait.length ? `<small>Puanı beklenenler</small>${wait.map(m => esc(m.name)).join(', ')}` : 'Herkes puanını verdi.'}</p>`
+        stats([open(cur) && cur.openEnd ? ['Yorumlama', 'Sürüyor'] : [open(cur) ? 'Bitmesine' : 'Başlamasına', cur.rateAt ? `<span id="count">${countdown(cur)}</span>` : UNKNOWN], ['Puan veren', `${total - wait.length} kişi`], ['Beklenen', `${wait.length} kişi`]]))}
+      <p class="wait">${wait.length ? `<small>Puanı beklenenler</small>${wait.map(m => esc(m.name)).join(', ')}` : 'Herkes puanını verdi.'}</p>${cur.closeAt ? `<p class="wait"><small>Puanlama ${new Date(cur.closeAt) > now() ? 'bitişi' : 'kapandı'} (yalnızca başkanlar görür)</small>${when(cur.closeAt)}</p>` : ''}`
       : '<p>Yayında film yok. Film eklediğinde burada görünür.</p>'}</section>
     <section><h2>Sıradaki filmler</h2>${next.length ? `<p class="sub">Haftanın filminin yorumlaması bitince ilk sıradaki öne geçer.</p><ul class="rows">${next.map(f => row('film-form', esc(f.title), dayOf(f) ? slot(f) : 'Yorumlama günü belli değil', f.id, `<span class="thumb">${poster(f, 'mini')}</span>`)).join('')}</ul>` : '<p class="sub">Sırada başka film yok. Önümüzdeki haftaların filmlerini şimdiden ekleyebilirsin.</p>'}</section>
+    <section><h2>Geçmiş filmlere puan</h2><ul class="rows"><li><button type="button" role="switch" aria-checked="${!!S.pastOpen}" data-act="past-open"><span class="t"><strong>Puan ve yorum ${S.pastOpen ? 'açık' : 'kapalı'}</strong><small>${S.pastOpen ? 'Puan vermemiş üyeler geçmiş filmlere puan ve yorum ekleyebilir.' : 'Üyeler geçmiş filmlere puan ve yorum ekleyemez.'}</small></span><i class="sw"></i></button></li></ul><p class="sub under">Haftanın filmi ve puanlama bitişi henüz gelmemiş filmler bundan etkilenmez.</p></section>
     <section><div class="sec"><h2>Eski filmler</h2>${btn('old-form', 'Eski film ekle', 'quiet')}</div><p class="sub">Uygulamadan önce izlediğiniz filmleri ve üyelerin verdiği puanları buradan gir. ${S.films.some(f => f.old) ? `Şimdiye kadar ${S.films.filter(f => f.old).length} film eklendi; düzeltmek için arşivden filmi aç.` : ''}</p></section>
     <section><h2>WhatsApp'ta paylaş</h2><p class="sub">Metin hazır açılır, sen grubu seçip gönderirsin.</p><ul class="rows">
       ${cur ? row('share-film', 'Haftanın filmi', esc(cur.title)) + (wait.length ? row('share-remind', 'Puan hatırlatması', `${wait.length} kişi bekleniyor`) : '') : ''}${last ? row('share-results', 'Son sonuçlar', esc(last.title), last.id) : ''}${row('share-invite', 'Gruba davet', 'Davet linkini gruba gönder')}</ul></section>
@@ -366,7 +386,7 @@ function render() {
   // Yönet yalnızca başkanlarda, ana sayfaların sağ üstünde durur; alt bar herkeste aynıdır.
   const manage = S.me.isMod && !id && key !== 'yonet' ? `<a class="manage" href="#yonet">${icon('yonet')}<span>Yönet</span></a>` : '';
   paint((id && key === 'film' ? viewFilm(id) : routes[key](id)).replace('</header>', () => manage + '</header>'), tab);
-  const next = S.films.flatMap(f => [f.startAt, f.rateAt]).map(t => t && +new Date(t)).filter(t => t > now());
+  const next = S.films.flatMap(f => [f.startAt, f.rateAt, f.closeAt]).map(t => t && +new Date(t)).filter(t => t > now());
   revealAt = next.length ? Math.min(...next) : null;
   if (moved) { scrollTo(0, toTop === location.hash ? 0 : spots.get(location.hash) || 0); lastRoute = location.hash; toTop = ''; }
 }
@@ -454,13 +474,15 @@ function filmForm(id) {
   if (S.films.find(f => f.id === id)?.old) return oldForm(id);
   picked = ''; searchNo++; clearTimeout(searchTimer);
   const f = S.films.find(f => f.id === id), locked = f && over(f), off = locked ? 'disabled' : '';
-  const date = f && dayOf(f) ? localInput(new Date(dayOf(f))).slice(0, 10) : '', today = localInput(new Date()).slice(0, 10), time = t => t ? localInput(new Date(t)).slice(11) : '';
+  const date = f && dayOf(f) ? localInput(new Date(dayOf(f))).slice(0, 10) : '', today = localInput(new Date()).slice(0, 10), time = t => t ? localInput(new Date(t)).slice(11) : '', shut = f?.closeAt ? localInput(new Date(f.closeAt)) : '';
   openSheet(f ? 'Filmi düzenle' : 'Film ekle', `<form data-form="film" data-id="${f?.id || ''}">
     ${store.searchFilms ? `${field('search', 'Filmi ara', 'type="search" autocomplete="off" placeholder="Türkçe veya orijinal adı"')}<div id="found" aria-live="polite"></div>` : ''}
     ${field('title', 'Film adı', 'required maxlength="120"', f?.title)}
     ${field('day', 'Yorumlama günü <small>(isteğe bağlı)</small>', `type="date" ${locked ? '' : `min="${date && date < today ? date : today}"`} ${off}`, date)}
-    <div class="two"><div>${field('start', 'Başlangıç saati', `type="time" ${off}`, time(f?.startAt))}</div><div>${field('end', 'Bitiş saati', `type="time" ${off}`, time(f?.rateAt))}</div></div>
-    <p class="hint left">${locked ? 'Yorumlaması bittiği için zamanı değiştirilemez.' : 'Belli değilse boş bırak, sonra Filmi düzenle ile eklersin. Puanlar başlangıç saatinde herkese açılır.'}</p>
+    <div class="two"><div>${field('start', 'Başlangıç saati', `type="time" ${off}`, time(f?.startAt))}</div><div>${field('end', 'Bitiş <small>(isteğe bağlı)</small>', `type="time" ${off}`, time(f?.openEnd ? null : f?.rateAt))}</div></div>
+    <p class="hint left">${locked ? 'Yorumlaması bittiği için bu zamanlar değiştirilemez.' : 'Belli değilse boş bırak, sonra eklersin. Puanlar başlangıç saatinde herkese açılır. Bitiş yazmazsan film ertesi gün aynı saatte arşive geçer.'}</p>
+    <fieldset class="shut"><legend>Puanlama bitişi <small>(isteğe bağlı)</small></legend><div class="two"><input name="closeDay" type="date" aria-label="Puanlama bitiş günü" value="${shut.slice(0, 10)}"><input name="closeTime" type="time" aria-label="Puanlama bitiş saati" value="${shut.slice(11)}"></div>
+    <p class="hint left">Üyelere gösterilmez. Zamanı gelince bu filme puan ve yorum verilemez, verilmiş puanlar kalır.</p></fieldset>
     ${extraFields(f)}
     <button class="main">Kaydet</button>${f ? btn('del-film', 'Filmi sil', 'danger', `data-id="${f.id}"`) : ''}</form>`);
 }
@@ -503,6 +525,8 @@ const acts = {
   stars: starSheet,
   seen: id => { location.hash = `izlenen/${id}`; },
   'unstar-form': () => openSheet('Yıldız sil', `<form data-form="unstar"><label for="f-memberId">Kimden?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().filter(m => starsOf(m.id)).map(m => `<option value="${esc(m.id)}">${esc(m.name)} (${starsOf(m.id)} yıldız)</option>`).join('')}</select>${field('reason', 'Sebebi (isteğe bağlı)', 'maxlength="140"')}<button class="main">Yıldızı sil</button></form>`),
+  'rate-for': rateSheet,
+  'past-open': async () => { const on = !S.pastOpen; await store.setPastOpen(on); await done(on ? 'Geçmiş filmler puanlamaya açıldı.' : 'Geçmiş filmler puanlamaya kapandı.'); },
   comment: key => { const [film, id] = key.split('/'); commentSheet(S.films.find(f => f.id === film), id); },
   'news-form': () => openSheet('Duyuru yaz', `<form data-form="news"><label for="f-text">Duyuru</label><textarea id="f-text" name="text" rows="4" required maxlength="1000"></textarea><button class="main">Yayınla</button></form>`),
   'del-news': id => ask('Duyuru silinsin mi?', 'Duyuru herkesin ekranından kalkar.', 'Duyuruyu sil', async () => { await store.deleteNews(id); await done('Duyuru silindi.'); }),
@@ -529,12 +553,24 @@ async function filmData(d, el) {
 
 // Formdaki gün ve saatler: hepsi boş olabilir ya da yalnızca gün yazılabilir.
 function talkTime({ day, start, end }) {
-  if (!start !== !end) throw Error('Başlangıç ve bitiş saatini birlikte yaz ya da ikisini de boş bırak.');
+  if (end && !start) throw Error('Bitiş saatini yazdın, başlangıç saatini de yaz.');
   if (start && !day) throw Error('Saat yazdın, yorumlama gününü de seç.');
   if (!start) return { startAt: null, rateAt: null, day: day || null };
+  if (!end) return { startAt: new Date(`${day}T${start}`).toISOString(), rateAt: null, day: null };   // bitişi belirsiz
   const a = new Date(`${day}T${start}`), b = new Date(`${day}T${end}`);
   if (b <= a) b.setDate(b.getDate() + 1);   // gece yarısını geçen aralık
   return { startAt: a.toISOString(), rateAt: b.toISOString(), day: null };
+}
+
+// Puanlama bitişi: yalnızca gün yazılırsa o günün sonu.
+function closeTime({ closeDay, closeTime }) {
+  if (closeTime && !closeDay) throw Error('Puanlama bitişinin gününü de seç.');
+  return closeDay ? new Date(`${closeDay}T${closeTime || '23:59'}`).toISOString() : null;
+}
+// Elle yazılan puan: 7,5 ya da 7.5
+function readScore(text) {
+  const v = text.trim().replace(',', '.'), n = Math.round(+v * 10) / 10;
+  return /^\d+(\.\d)?$/.test(v) && n >= CONFIG.scoreMin && n <= CONFIG.scoreMax ? n : null;
 }
 
 const forms = {
@@ -553,14 +589,14 @@ const forms = {
   },
   film: async (d, el) => {
     const { old, data } = await filmData(d, el);
-    await store.saveFilm({ ...data, ...(old && over(old) ? { startAt: old.startAt, rateAt: old.rateAt, day: old.day } : talkTime(d)) });
+    await store.saveFilm({ ...data, ...(old && over(old) ? { startAt: old.startAt, rateAt: old.rateAt, day: old.day } : talkTime(d)), closeAt: closeTime(d) });
     await done('Film kaydedildi.');
   },
   oldFilm: async (d, el, by) => {
     const ratings = {};
     for (const i of el.querySelectorAll('.scores input')) {
-      const v = i.value.trim().replace(',', '.'), n = Math.round(+v * 10) / 10;
-      if (v && !(/^\d+(\.\d)?$/.test(v) && n >= CONFIG.scoreMin && n <= CONFIG.scoreMax)) { i.focus(); throw Error(`${name(i.name.slice(2))}: puan ${CONFIG.scoreMin} ile ${CONFIG.scoreMax} arasında olmalı, en fazla bir ondalıkla (7,5 gibi).`); }
+      const v = i.value.trim(), n = readScore(v);
+      if (v && n == null) { i.focus(); throw Error(`${name(i.name.slice(2))}: puan ${CONFIG.scoreMin} ile ${CONFIG.scoreMax} arasında olmalı, en fazla bir ondalıkla (7,5 gibi).`); }
       if (v || S.ratings.some(r => r.filmId === el.dataset.id && 'p:' + r.memberId === i.name)) ratings[i.name.slice(2)] = v ? n : null;
     }
     if (inArchive(d.title, el.dataset.id) && el.dataset.twice !== d.title) { el.dataset.twice = d.title; throw Error('Bu film arşivde zaten var. Yine de eklemek için bir daha kaydet.'); }
@@ -569,6 +605,11 @@ const forms = {
     oldDate = d.date;
     if (by?.value !== 'more') return done('Film ve puanlar kaydedildi.');
     await refresh(); oldForm(); sheet.scrollTop = 0; toast(`${d.title} kaydedildi. Sıradakini ekleyebilirsin.`);
+  },
+  rateFor: async (d, el) => {
+    const n = readScore(d.score);
+    if (n == null) throw Error(`Puan ${CONFIG.scoreMin} ile ${CONFIG.scoreMax} arasında olmalı, en fazla bir ondalıkla (7,5 gibi).`);
+    await store.setRating(el.dataset.id, d.film, n, d.comment); await done(`${name(el.dataset.id)}: puan kaydedildi.`);
   },
   star: async d => { await store.addStar(d.memberId, d.reason); await refresh(); offerShare(`${esc(name(d.memberId))} bir yıldız kazandı`, `⭐ *${name(d.memberId)}* bir yıldız kazandı!${d.reason.trim() ? `\n${d.reason.trim()}` : ''}`); },
   unstar: async d => { await store.removeStar(d.memberId, d.reason); await done(`${name(d.memberId)}: bir yıldız silindi.`); },
@@ -681,7 +722,7 @@ document.addEventListener('keydown', e => {
   if (e.target.id !== 'f-search') { const all = [...e.target.form.querySelectorAll('.scores input')]; (all[all.indexOf(e.target) + 1] || e.target).focus(); }
 });
 // Uzun film formu yanlışlıkla dışarı dokununca kapanıp yazılanları silmesin.
-sheet.addEventListener('click', e => { if (e.target === sheet && !sheet.querySelector('#f-title')) closeSheet(); });
+sheet.addEventListener('click', e => { if (e.target === sheet && !sheet.querySelector('#f-title,#f-comment')) closeSheet(); });
 addEventListener('hashchange', render);
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (S && !sheet.open && !draft) render(); });
 
