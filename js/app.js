@@ -342,6 +342,48 @@ const tabs = [['film', 'Film'], ['arsiv', 'Arşiv'], ['grup', 'Grup'], ['yildiz'
 const nav = document.createElement('nav');
 nav.setAttribute('aria-label', 'Bölümler');
 nav.innerHTML = tabs.map(([k, l]) => `<a href="#${k}">${k === 'grup' ? `<img src="icons/logo.png" width="66" height="66" alt="${l}" decoding="sync">` : `${icon(k)}<span>${l}</span>`}</a>`).join('');
+// Yönet düğmesi: sayfanın üstünde yüzer, parmakla taşınır, bırakınca yakın kenara yapışır. Yeri bu cihazda saklanır.
+// side: hangi kenarda, y: en alttan (0) en üste (1) kadar yüksekliği.
+const manage = document.createElement('a'), SPOT = 'filmligunler-yonet-yeri';
+manage.className = 'manage'; manage.href = '#yonet'; manage.draggable = false;
+manage.innerHTML = `${icon('yonet')}<span>Yönet</span>`;
+let grab = null, dragged = false, tapped;
+function putManage({ side, y }) { manage.classList.toggle('left', side === 'left'); manage.style.setProperty('--y', Math.min(1, Math.max(0, +y || 0))); }
+try { putManage(JSON.parse(localStorage.getItem(SPOT)) || {}); } catch { putManage({}); }
+manage.addEventListener('pointerdown', e => {
+  dragged = false; clearTimeout(tapped);
+  if (!e.isPrimary || e.button) return;
+  manage.classList.remove('glide'); manage.style.transform = '';
+  const box = manage.getBoundingClientRect(), y = +manage.style.getPropertyValue('--y');
+  // İzin verilen en üst ve en alt yer, CSS'teki aynı hesaptan ölçülür.
+  manage.style.setProperty('--y', 1); const top = manage.getBoundingClientRect().top;
+  manage.style.setProperty('--y', 0); const bottom = manage.getBoundingClientRect().top;
+  manage.style.setProperty('--y', y);
+  grab = { x: e.clientX, y: e.clientY, box, top, bottom };
+  manage.setPointerCapture(e.pointerId);
+});
+manage.addEventListener('pointermove', e => {
+  if (!grab || !e.isPrimary) return;
+  const dx = e.clientX - grab.x, dy = e.clientY - grab.y, { box } = grab;
+  if (!dragged && Math.hypot(dx, dy) < 8) return;      // titreyen parmak dokunuş sayılır
+  dragged = true; manage.classList.add('drag');
+  const x = Math.min(innerWidth - box.width - 6, Math.max(6, box.left + dx)), y = Math.min(grab.bottom, Math.max(grab.top, box.top + dy));
+  manage.style.transform = `translate(${x - box.left}px, ${y - box.top}px)`;
+});
+for (const end of ['pointerup', 'pointercancel']) manage.addEventListener(end, e => {
+  if (!grab) return;
+  const { top, bottom } = grab; grab = null;
+  // Taşımadan hemen sonraki dokunuşu tarayıcı bazen yutar; tıklama gelmezse biz yaparız.
+  if (!dragged) { if (e.type === 'pointerup') tapped = setTimeout(() => manage.click(), 250); return; }
+  const from = manage.getBoundingClientRect();
+  const spot = { side: from.left + from.width / 2 < innerWidth / 2 ? 'left' : 'right', y: bottom > top ? (bottom - from.top) / (bottom - top) : 0 };
+  manage.classList.remove('drag'); manage.style.transform = '';
+  putManage(spot); localStorage.setItem(SPOT, JSON.stringify(spot));
+  const to = manage.getBoundingClientRect();           // bırakılan yerden kenara kayarak gider
+  manage.style.transform = `translate(${from.left - to.left}px, ${from.top - to.top}px)`; void manage.offsetWidth;
+  manage.classList.add('glide'); manage.style.transform = '';
+});
+manage.addEventListener('click', e => { clearTimeout(tapped); if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; } });
 // Sayfayı çizer. Daha önce açılmış görseller yeniden yüklenmez, aynı öğe taşınır; böylece geçişte titremezler.
 const pics = new Map();
 // Aramada ve sıralamada yalnızca liste değişir.
@@ -364,6 +406,8 @@ function swap(root, html) {
 }
 function paint(html, tab) {
   swap(app, html);
+  // Yönet düğmesi yalnızca başkanlarda; Yönet sayfasının kendisinde görünmez.
+  if (!tab || !S.me.isMod || tab === 'yonet') manage.remove(); else if (!manage.isConnected) app.after(manage);
   if (!tab) return nav.remove();
   for (const a of nav.children) a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   const i = tabs.findIndex(([k]) => k === tab);
@@ -382,9 +426,7 @@ function render() {
   keepHeights();
   if (moved && lastRoute !== null) spots.set(lastRoute, scrollY);
   if (moved && toTop === '#arsiv' && toTop === location.hash) query = '';
-  // Yönet yalnızca başkanlarda, ana sayfaların sağ üstünde durur; alt bar herkeste aynıdır.
-  const manage = S.me.isMod && !id && key !== 'yonet' ? `<a class="manage" href="#yonet">${icon('yonet')}<span>Yönet</span></a>` : '';
-  paint((id && key === 'film' ? viewFilm(id) : routes[key](id)).replace('</header>', () => manage + '</header>'), tab);
+  paint((id && key === 'film' ? viewFilm(id) : routes[key](id)), tab);
   const next = S.films.flatMap(f => [f.startAt, f.rateAt, f.closeAt]).map(t => t && +new Date(t)).filter(t => t > now());
   revealAt = next.length ? Math.min(...next) : null;
   if (moved) { scrollTo(0, toTop === location.hash ? 0 : spots.get(location.hash) || 0); lastRoute = location.hash; toTop = ''; }
@@ -681,7 +723,7 @@ const ptrSay = t => { ptr.lastChild.textContent = t; };
 const ptrMove = d => { ptr.style.transform = `translate(-50%, ${d}px)`; ptr.firstChild.style.transform = `rotate(${Math.min(0, d - PULL) * 3}deg)`; ptr.classList.toggle('ready', d >= PULL); ptrSay(d >= PULL ? 'Bırak, yenilensin' : 'Yenilemek için çek'); };
 const ptrEnd = () => { pull = null; ptr.classList.remove('drag', 'ready', 'spin'); ptr.style.transform = ''; };
 document.addEventListener('touchstart', e => {
-  pull = S && !loading && !sheet.open && !turning && scrollY <= 0 && e.touches.length === 1 && !e.target.closest('#dial,textarea,input,select')
+  pull = S && !loading && !sheet.open && !turning && scrollY <= 0 && e.touches.length === 1 && !e.target.closest('#dial,.manage,textarea,input,select')
     ? { x: e.touches[0].clientX, y: e.touches[0].clientY, d: 0, on: false } : null;
 }, { passive: true });
 document.addEventListener('touchmove', e => {
