@@ -432,6 +432,160 @@ create or replace function public.fg_renew_code(p_token text) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 begin perform fg.moderator(p_token); update fg.settings set invite_code = fg.code(6) where one; end $$;
 
+/* ---------- bildirimler ---------- */
+-- Dakikada bir fg.push_tick() çalışır: yeni olanları sıraya koyar, bekleyen varsa "bildirim" adlı Edge Function'ı çağırır.
+-- Eklenirken var olan film, duyuru ve yıldızlar "bildirildi" sayılır; kimseye eski şeyler gitmez.
+alter table fg.films add column if not exists told_at timestamptz default now();      -- haftanın filmi olarak duyuruldu
+alter table fg.films alter column told_at drop default;
+alter table fg.films add column if not exists opened_at timestamptz default now();    -- yorumlamanın başladığı bildirildi
+alter table fg.films alter column opened_at drop default;
+alter table fg.films add column if not exists reminded_for timestamptz;               -- hangi başlangıç için hatırlatıldı
+alter table fg.news add column if not exists told boolean not null default true;
+alter table fg.news alter column told set default false;
+alter table fg.stars add column if not exists told boolean not null default true;
+alter table fg.stars alter column told set default false;
+alter table fg.settings add column if not exists push_key text not null default encode(extensions.gen_random_bytes(32), 'hex');
+alter table fg.settings add column if not exists vapid_pub text;
+alter table fg.settings add column if not exists vapid_priv text;
+-- Abonelik oturuma bağlıdır: çıkış yapan ya da pasif yapılan üyeye bildirim gitmez.
+create table if not exists fg.push_subs (
+  endpoint text primary key check (char_length(endpoint) <= 1000),
+  p256dh text not null check (p256dh ~ '^[A-Za-z0-9_-]{80,100}$'),
+  auth text not null check (auth ~ '^[A-Za-z0-9_-]{16,40}$'),
+  session_hash text not null references fg.sessions on delete cascade,
+  at timestamptz not null default now()
+);
+create table if not exists fg.push_queue (
+  id uuid primary key default gen_random_uuid(),
+  endpoint text not null references fg.push_subs on delete cascade,
+  title text not null, body text not null, url text not null, ttl int not null,
+  at timestamptz not null default now(),
+  tries int not null default 0,
+  taken_at timestamptz
+);
+alter table fg.push_subs enable row level security;
+alter table fg.push_queue enable row level security;
+
+-- p_members: null = herkes
+create or replace function fg.push_say(p_members uuid[], p_title text, p_body text, p_url text, p_ttl int) returns void language sql volatile set search_path = '' as
+$$ insert into fg.push_queue (endpoint, title, body, url, ttl)
+   select p.endpoint, p_title, p_body, p_url, p_ttl from fg.push_subs p join fg.sessions s on s.token_hash = p.session_hash join fg.members m on m.id = s.member_id
+   where m.active and (p_members is null or m.id = any(p_members)) $$;
+
+create or replace function fg.push_tick() returns void language plpgsql volatile set search_path = '' as $$
+declare f fg.films; r record; until timestamptz;
+begin
+  -- Yorumlama ileri alındıysa başlayınca yeniden bildirilir.
+  update fg.films set opened_at = null where opened_at is not null and coalesce(start_at, rate_at, 'infinity') > now();
+  select * into f from fg.films where id = fg.current_film();
+  -- Haftanın yeni filmi
+  if f.id is not null and f.told_at is null then
+    update fg.films set told_at = now() where id = f.id;
+    if coalesce(f.start_at > now(), true) then
+      perform fg.push_say(null, 'Haftanın filmi: ' || f.title, 'İzleyince puanını ve yorumunu ekle.', '#film', 86400);
+    end if;
+  end if;
+  -- Hatırlatma: başlamasına 3 saat kala, yalnızca puan vermeyenlere. Puanlama daha erken kapanacaksa ondan 3 saat önce.
+  until := least(f.start_at, f.close_at);
+  if f.start_at > now() and f.told_at < now() - interval '1 hour' and until > now() and until <= now() + interval '3 hours'
+     and f.reminded_for is distinct from f.start_at then
+    update fg.films set reminded_for = f.start_at where id = f.id;
+    perform fg.push_say(array(select m.id from fg.members m where m.active and not exists (select 1 from fg.ratings x where x.film_id = f.id and x.member_id = m.id)),
+      'Puanını unutma', f.title || ' için henüz puan vermedin.', '#film', 10800);
+  end if;
+  -- Yorumlama başladı, puanlar açıldı. Sunucu uzun süre durduysa geç kalmış bildirim gitmez.
+  for r in update fg.films set opened_at = now() where told_at is not null and opened_at is null and coalesce(start_at, rate_at) <= now()
+           returning id, title, coalesce(start_at, rate_at) as t loop
+    if r.t > now() - interval '3 hours' then
+      perform fg.push_say(null, 'Yorumlama başladı', r.title || ': puanlar ve yorumlar açıldı.', '#film/' || r.id, 10800);
+    end if;
+  end loop;
+  for r in update fg.news set told = true where not told returning text, at loop
+    if r.at > now() - interval '3 hours' then
+      perform fg.push_say(null, 'Duyuru', case when char_length(r.text) > 180 then left(r.text, 179) || '…' else r.text end, '#grup', 86400);
+    end if;
+  end loop;
+  for r in update fg.stars set told = true where not told returning member_id, reason, delta, at loop
+    if r.delta = 1 and r.at > now() - interval '3 hours' then
+      perform fg.push_say(array[r.member_id], 'Bir yıldız kazandın', coalesce(nullif(r.reason, ''), 'Tebrikler!'), '#yildiz', 86400);
+    end if;
+  end loop;
+
+  delete from fg.push_queue where tries >= 5 and taken_at < now() - interval '2 minutes' or at < now() - interval '1 day';
+  if exists (select 1 from fg.push_queue where taken_at is null or taken_at < now() - interval '2 minutes') or (select vapid_pub is null from fg.settings) then
+    -- Adres ve anahtar js/config.js ile aynıdır, gizli değildir; gizli olan push_key'dir.
+    perform net.http_post(url := 'https://vcldwqyupokgnmnjrxoi.supabase.co/functions/v1/bildirim', body := jsonb_build_object('key', (select push_key from fg.settings)),
+      headers := '{"content-type": "application/json", "apikey": "sb_publishable_N4dD_S5GZLlV7K7knk8A3Q_tFY7WyF2"}'::jsonb, timeout_milliseconds := 20000);
+  end if;
+end $$;
+
+-- Yalnızca Edge Function kullanır; gizli anahtar olmadan bir şey vermez.
+create or replace function fg.push_door(p_key text) returns void language plpgsql stable set search_path = '' as $$
+begin
+  if p_key is null or p_key <> (select push_key from fg.settings) then raise exception 'Yetkisiz.'; end if;
+end $$;
+create or replace function public.fg_push_take(p_key text) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare items jsonb;
+begin
+  perform fg.push_door(p_key);
+  with t as (
+    update fg.push_queue set taken_at = now(), tries = tries + 1
+     where id in (select id from fg.push_queue where taken_at is null or taken_at < now() - interval '2 minutes' order by at limit 100 for update skip locked)
+     returning *)
+  select jsonb_agg(jsonb_build_object('id', t.id, 'endpoint', t.endpoint, 'p256dh', p.p256dh, 'auth', p.auth, 'title', t.title, 'body', t.body, 'url', t.url, 'ttl', t.ttl))
+    into items from t join fg.push_subs p using (endpoint);
+  return jsonb_build_object('items', coalesce(items, '[]'),
+    'vapid', (select case when vapid_pub is not null then jsonb_build_object('pub', vapid_pub, 'priv', vapid_priv) end from fg.settings));
+end $$;
+create or replace function public.fg_push_keys(p_key text, p_pub text, p_priv text) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform fg.push_door(p_key);
+  update fg.settings set vapid_pub = p_pub, vapid_priv = p_priv where one and vapid_pub is null;   -- bir kez yazılır
+  return (select jsonb_build_object('pub', vapid_pub, 'priv', vapid_priv) from fg.settings);
+end $$;
+create or replace function public.fg_push_done(p_key text, p_ids uuid[], p_gone text[]) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform fg.push_door(p_key);
+  delete from fg.push_queue where id = any(p_ids);
+  delete from fg.push_subs where endpoint = any(p_gone);
+end $$;
+
+-- Telefonların abone olurken kullandığı açık anahtar. Null: gönderim henüz kurulmadı.
+create or replace function public.fg_push_key() returns text
+language sql stable security definer set search_path = '' as $$ select vapid_pub from fg.settings $$;
+create or replace function public.fg_push_on(p_token text, p_endpoint text, p_p256dh text, p_auth text, p_test boolean) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare u fg.members := fg.me(p_token);
+begin
+  -- Yalnızca bilinen bildirim sunucuları: Google, Apple, Mozilla, Microsoft.
+  if coalesce(p_endpoint, '') !~ '^https://(fcm\.googleapis\.com|([a-z0-9-]+\.)+(push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com))/' then
+    raise exception 'Bu tarayıcıda bildirim desteklenmiyor.';
+  end if;
+  delete from fg.push_subs where session_hash = fg.hash(p_token) and endpoint <> p_endpoint;
+  insert into fg.push_subs (endpoint, p256dh, auth, session_hash) values (p_endpoint, p_p256dh, p_auth, fg.hash(p_token))
+    on conflict (endpoint) do update set p256dh = excluded.p256dh, auth = excluded.auth, session_hash = excluded.session_hash, at = now();
+  if p_test then
+    insert into fg.push_queue (endpoint, title, body, url, ttl) values (p_endpoint, 'Bildirimler açık', 'Yeni film, duyuru ve yıldızlar buraya gelecek.', '#film', 3600);
+  end if;
+end $$;
+create or replace function public.fg_push_off(p_token text) returns void
+language sql volatile security definer set search_path = '' as
+$$ delete from fg.push_subs where session_hash = fg.hash(p_token) $$;
+
+-- Dakikada bir çalışan görev (aynı adla yeniden yazılınca kopyası oluşmaz).
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    create extension if not exists pg_net;
+    perform cron.schedule('filmligunler-bildirim', '* * * * *', 'select fg.push_tick()');
+    perform cron.schedule('filmligunler-temizlik', '15 4 * * *', 'delete from cron.job_run_details where end_time < now() - interval ''2 days''');
+  end if;
+end $$;
+
 /* ---------- izinler ve ilk ayar ---------- */
 revoke all on all tables in schema fg from public, anon, authenticated;
 revoke all on all functions in schema fg from public, anon, authenticated;

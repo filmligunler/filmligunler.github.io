@@ -137,7 +137,7 @@ function viewHome() {
   const fresh = other && !other.old && now() - new Date(other.rateAt) < CONFIG.resultsHours * 36e5;
   const news = [...S.news].sort((a, b) => b.at.localeCompare(a.at))[0];
   if (!f) return `${head('Gişe henüz kapalı')}<main>${ticket(mascot + `<div><h2>${S.me.isMod ? 'Haftanın filmini ekle' : 'Sıradaki film bekleniyor'}</h2></div>`,
-    `<p>${S.me.isMod ? 'Yorumlama günü belli değilse boş bırakıp sonra ekleyebilirsin.' : 'Başkan filmi duyurunca bileti burada göreceksin.'}</p>`)}${S.me.isMod ? btn('film-form', 'Film ekle', 'main') : ''}${last ? `<section><h2>Son izlenen</h2>${filmRow(last)}</section>` : ''}${installCard()}</main>`;
+    `<p>${S.me.isMod ? 'Yorumlama günü belli değilse boş bırakıp sonra ekleyebilirsin.' : 'Başkan filmi duyurunca bileti burada göreceksin.'}</p>`)}${S.me.isMod ? btn('film-form', 'Film ekle', 'main') : ''}${last ? `<section><h2>Son izlenen</h2>${filmRow(last)}</section>` : ''}${installCard() || pushCard()}</main>`;
   return `${head(open(f) ? 'Ne düşündük?' : 'Haftanın bileti')}<main>
     ${open(f) ? results(f) : filmTicket(f) + soon(f)}
     ${cur ? '' : S.me.isMod ? btn('film-form', 'Sıradaki filmi ekle', 'main') : '<p class="hint">Sıradaki film henüz belli değil.</p>'}
@@ -147,7 +147,7 @@ function viewHome() {
     ${news ? `<section class="news"><h2>Son duyuru</h2><p>${esc(news.text)}</p><small>${day(news.at)}</small></section>` : ''}
     ${other && !fresh ? `<section><h2>Geçen film</h2>${filmRow(other)}</section>` : ''}
     ${queue().length ? `<section><h2>Sıradaki filmler</h2><ul class="rows">${queue().map(f => `<li><a href="#film/${esc(f.id)}"><span class="thumb">${poster(f, 'mini')}</span><span class="t"><strong>${esc(f.title)}</strong>${f.director ? `<small>${esc(f.director)}</small>` : ''}<small>Yorumlama: ${slot(f).replace(/^Belli/, 'belli')}</small></span>${icon('ileri')}</a></li>`).join('')}</ul></section>` : ''}
-    ${installCard()}</main>`;
+    ${installCard() || pushCard()}</main>`;
 }
 
 let sort = 'new';   // arşiv sıralaması; filme girip dönünce ve ekran yenilenince korunur
@@ -259,7 +259,7 @@ function viewProfile(id = S.me.id) {
       stats([['Puanladığı', `${v.length} film`], ['Ortalaması', v.length ? avg(v.reduce((t, x) => t + x.r.score, 0) / v.length) : '–'], ['Topladığı', `${n} yıldız`]]), 'who-is')}
     ${secret ? `<section><h2>Bu hafta</h2><ul class="rows">${votedFilm({ f: cur, r: secret }, open(cur) ? 'Yorumlaması sürüyor' : 'Yorumlama başlayana kadar yalnızca sen görürsün')}</ul></section>` : ''}
     <section><div class="sec"><h2>${own ? 'İzlediklerin' : 'İzledikleri'}</h2>${addVote(id)}</div>${v.length ? `<ul class="rows">${v.slice(0, RECENT).map(x => editVote(id, x)).join('')}</ul>${v.length > RECENT ? btn('seen', 'Tümünü gör', 'all', `data-id="${esc(id)}"`) : ''}` : `<p class="sub">${own ? 'Puan verdiğin filmler, sonuçları açılınca burada birikir.' : 'Sonuçları açılan bir filme henüz puan vermedi.'}</p>`}</section>
-    ${own ? `<section><h2>Hesabın</h2><ul class="rows">${[['name-form', 'Adını değiştir'], ['bg-form', 'Arka plan rengini değiştir']].map(([k, t]) => `<li><button type="button" data-act="${k}"><span class="t">${t}</span>${icon('ileri')}</button></li>`).join('')}<li><button type="button" data-act="logout"><span class="t">Çıkış yap</span>${icon('ileri')}</button></li></ul>${VERSION ? `<p class="hint">Sürüm ${VERSION}</p>` : ''}</section>` : S.me.isMod && !(m.isMod && m.active) ? btn('member', 'Üyeyi yönet', '', `data-id="${esc(id)}"`) : ''}</main>`;
+    ${own ? `<section><h2>Hesabın</h2><ul class="rows">${[['name-form', 'Adını değiştir'], ['bg-form', 'Arka plan rengini değiştir']].map(([k, t]) => `<li><button type="button" data-act="${k}"><span class="t">${t}</span>${icon('ileri')}</button></li>`).join('')}${pushRow()}<li><button type="button" data-act="logout"><span class="t">Çıkış yap</span>${icon('ileri')}</button></li></ul>${VERSION ? `<p class="hint">Sürüm ${VERSION}</p>` : ''}</section>` : S.me.isMod && !(m.isMod && m.active) ? btn('member', 'Üyeyi yönet', '', `data-id="${esc(id)}"`) : ''}</main>`;
 }
 
 const row = (act, title, sub = '', id = '', lead = '') => `<li><button type="button" data-act="${act}" data-id="${esc(id)}">${lead}<span class="t"><strong>${title}</strong>${sub ? `<small>${sub}</small>` : ''}</span>${icon('ileri')}</button></li>`;
@@ -285,6 +285,37 @@ function viewManage() {
       <ul class="rows">${people.map(m => m.isMod ? `<li class="still">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong><small>Başkan</small></span></li>` : row('member', esc(m.name), '', m.id, avatar(m))).join('')}</ul></section>
     ${passive.length ? `<section><h2>Pasif üyeler</h2><p class="sub">Grupta görünmez, giriş yapamazlar. Puanları ve yorumları filmlerde durur.</p><ul class="rows off">${passive.map(m => row('member', esc(m.name), '', m.id, avatar(m))).join('')}</ul></section>` : ''}</main>`;
 }
+
+/* ---------- bildirimler ---------- */
+// Açık mı kapalı mı bu cihazda, üyeye göre saklanır. Çıkış yapılınca sunucudaki abonelik oturumla birlikte silinir.
+const PUSH = 'filmligunler-bildirim', PUSH_LATER = 'filmligunler-bildirim-sonra';
+const canPush = !store.isDemo && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushOn = () => canPush && Notification.permission === 'granted' && localStorage.getItem(PUSH) === S.me.id;
+async function linkPush(test) {
+  const key = await store.pushKey();
+  if (!key) throw Error('Bildirimler henüz hazır değil, biraz sonra tekrar dene.');
+  const { pushManager } = await navigator.serviceWorker.ready;
+  let sub = await pushManager.getSubscription();
+  const same = sub?.options?.applicationServerKey && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === key;
+  if (sub && !same) { await sub.unsubscribe(); sub = null; }
+  try { sub ||= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
+  catch (e) { console.error(e); throw Error('Bu tarayıcıda bildirim açılamadı.'); }
+  await store.pushOn(sub.toJSON(), test);
+}
+async function togglePush() {
+  if (pushOn()) { await store.pushOff(); localStorage.removeItem(PUSH); render(); return toast('Bildirimler kapandı.'); }
+  // İzin sorusu dokunuşun hemen ardından gelmeli, yoksa iPhone göstermez.
+  if (await Notification.requestPermission() !== 'granted') { render(); throw Error(`Bildirim izni kapalı. ${ios ? 'iPhone Ayarlar > Bildirimler > Filmligünler' : 'Telefon ayarlarında uygulamanın bildirimleri'} bölümünden izin ver.`); }
+  await linkPush(true);
+  localStorage.setItem(PUSH, S.me.id); render(); toast('Bildirimler açıldı. Bir dakika içinde deneme bildirimi gelir.');
+}
+// Abonelik adresi değişmiş ya da yeniden giriş yapılmış olabilir; her açılışta sessizce tazelenir.
+const renewPush = () => { if (S && pushOn()) linkPush(false).catch(() => {}); };
+const pushRow = () => canPush ? `<li><button type="button" role="switch" aria-checked="${pushOn()}" data-act="push"><span class="t">Bildirimler<small>${pushOn() ? 'Yeni film, hatırlatma, duyuru ve yıldızlar gelir.' : 'Kapalı'}</small></span><i class="sw"></i></button></li>`
+  : ios && !standalone && !store.isDemo ? '<li class="still"><span class="t">Bildirimler<small>Önce uygulamayı ana ekrana ekle, oradan açınca bildirimleri açabilirsin.</small></span></li>' : '';
+const pushCard = () => canPush && Notification.permission === 'default' && !localStorage.getItem(PUSH_LATER)
+  ? `<section class="install"><h2>Bildirimleri aç</h2><p>Yeni film, puan hatırlatması ve duyurular telefonuna gelsin.</p><div class="acts">${btn('push', 'Aç', 'main')}${btn('push-later', 'Şimdi değil')}</div></section>` : '';
+if (canPush) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.go && S && !sheet.open) location.hash = e.data.go; quiet(); });
 
 function installCard() {
   if (standalone) return '';
@@ -557,6 +588,8 @@ const acts = {
   },
   logout: async () => { await store.logout(); spots.clear(); sort = 'new'; query = ''; draft = null; bgPick = ''; location.hash = ''; await refresh(); },
   nudge: dir => { const s = $('#score'); dir > 0 ? s.stepUp() : s.stepDown(); pickScore(); keepDraft(); },
+  push: togglePush,
+  'push-later': () => { localStorage.setItem(PUSH_LATER, '1'); render(); },
   install: async () => { const e = installEvent; installEvent = null; await e?.prompt(); render(); },
   'film-form': filmForm,
   'old-form': () => oldForm(),
@@ -620,7 +653,7 @@ const forms = {
     const code = d.code?.trim() || invite();
     try { await store.login(code, d.name); }
     catch (e) { if (e.badCode && !askCode) { askCode = true; render(); $('#f-name').value = d.name; } throw e; }
-    localStorage.setItem(INVITE, code); askCode = false; await refresh();
+    localStorage.setItem(INVITE, code); askCode = false; await refresh(); renewPush();
   },
   bg: async () => { const first = !S.me.bg; await store.setBg(bgPick); bgPick = ''; await done(first ? 'Profilin hazır.' : 'Rengin değişti.'); },
   rename: async d => { await store.rename(cleanName(d.name)); await done('Adın değişti.'); },
@@ -782,5 +815,5 @@ store.onPoster = async f => { await warmPosters([f]); document.querySelectorAll(
 readInvite();
 const updated = sessionStorage.getItem('yeni-surum');   // çekince yeni sürüme geçildi: yarım kalan puan geri gelsin
 if (updated) { sessionStorage.removeItem('yeni-surum'); draft = JSON.parse(updated); }
-start().then(() => { if (updated) toast('Uygulama güncellendi.'); });
+start().then(() => { renewPush(); if (updated) toast('Uygulama güncellendi.'); });
 if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
