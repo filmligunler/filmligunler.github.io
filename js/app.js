@@ -138,14 +138,12 @@ function viewHome() {
   const news = [...S.news].sort((a, b) => b.at.localeCompare(a.at))[0];
   if (!f) return `${head('Gişe henüz kapalı')}<main>${ticket(mascot + `<div><h2>${S.me.isMod ? 'Haftanın filmini ekle' : 'Sıradaki film bekleniyor'}</h2></div>`,
     `<p>${S.me.isMod ? 'Yorumlama günü belli değilse boş bırakıp sonra ekleyebilirsin.' : 'Başkan filmi duyurunca bileti burada göreceksin.'}</p>`)}${S.me.isMod ? btn('film-form', 'Film ekle', 'main') : ''}${last ? `<section><h2>Son izlenen</h2>${filmRow(last)}</section>` : ''}${installCard()}</main>`;
-  const total = active().length, voted = total - missing(f).length;
   return `${head(open(f) ? 'Ne düşündük?' : 'Haftanın bileti')}<main>
     ${open(f) ? results(f) : filmTicket(f) + soon(f)}
     ${cur ? '' : S.me.isMod ? btn('film-form', 'Sıradaki filmi ekle', 'main') : '<p class="hint">Sıradaki film henüz belli değil.</p>'}
     ${fresh ? `<section><h2>Sonuçlar açıldı</h2>${filmRow(other)}</section>` : ''}
     ${f.note ? `<p class="note">${esc(f.note)}</p>` : ''}${plot(f)}
     ${ratingForm(f)}
-    ${open(f) ? '' : `<section class="who"><h2>${voted === total ? 'Herkes puan verdi' : `${total} kişiden ${voted} kişi puan verdi`}</h2><ul class="people">${active().map(m => `<li class="${(S.rated[f.id] || []).includes(m.id) ? 'on' : ''}">${avatar(m)}${esc(m.name)}</li>`).join('')}</ul></section>`}
     ${news ? `<section class="news"><h2>Son duyuru</h2><p>${esc(news.text)}</p><small>${day(news.at)}</small></section>` : ''}
     ${other && !fresh ? `<section><h2>Geçen film</h2>${filmRow(other)}</section>` : ''}
     ${queue().length ? `<section><h2>Sıradaki filmler</h2><ul class="rows">${queue().map(f => `<li><a href="#film/${esc(f.id)}"><span class="thumb">${poster(f, 'mini')}</span><span class="t"><strong>${esc(f.title)}</strong>${f.director ? `<small>${esc(f.director)}</small>` : ''}<small>Yorumlama: ${slot(f).replace(/^Belli/, 'belli')}</small></span>${icon('ileri')}</a></li>`).join('')}</ul></section>` : ''}
@@ -275,8 +273,7 @@ function viewManage() {
     <div class="acts big3">${btn('film-form', 'Film ekle', 'main')}${btn('star-form', 'Yıldız ver')}${active().some(m => starsOf(m.id)) ? btn('unstar-form', 'Yıldız sil') : ''}${btn('news-form', 'Duyuru yaz')}</div>
     <section><div class="sec"><h2>Bu hafta</h2>${cur ? btn('film-form', 'Filmi düzenle', 'quiet', `data-id="${cur.id}"`) : ''}</div>
       ${cur ? `${ticket(`<div class="arch small">${poster(cur, 'mini')}</div><div><h2>${esc(cur.title)}</h2><p>${talkDay(cur) === UNKNOWN ? 'Yorumlama günü belli değil' : talkDay(cur)}</p>${dayOf(cur) ? `<p>${cur.rateAt ? hours(cur) : 'Saati belli değil'}</p>` : ''}</div>`,
-        stats([open(cur) && cur.openEnd ? ['Yorumlama', 'Sürüyor'] : [open(cur) ? 'Bitmesine' : 'Başlamasına', cur.rateAt ? `<span id="count">${countdown(cur)}</span>` : UNKNOWN], ['Puan veren', `${total - wait.length} kişi`], ['Beklenen', `${wait.length} kişi`]]))}
-      <p class="wait">${wait.length ? `<small>Puanı beklenenler</small>${wait.map(m => esc(m.name)).join(', ')}` : 'Herkes puanını verdi.'}</p>${cur.closeAt ? `<p class="wait"><small>Puanlama ${new Date(cur.closeAt) > now() ? 'bitişi' : 'kapandı'} (yalnızca başkanlar görür)</small>${when(cur.closeAt)}</p>` : ''}`
+        stats([open(cur) && cur.openEnd ? ['Yorumlama', 'Sürüyor'] : [open(cur) ? 'Bitmesine' : 'Başlamasına', cur.rateAt ? `<span id="count">${countdown(cur)}</span>` : UNKNOWN], ['Puan veren', `${total - wait.length} kişi`], ['Beklenen', `${wait.length} kişi`]]))}${cur.closeAt ? `<p class="wait"><small>Puanlama ${new Date(cur.closeAt) > now() ? 'bitişi' : 'kapandı'} (yalnızca başkanlar görür)</small>${when(cur.closeAt)}</p>` : ''}`
       : '<p>Yayında film yok. Film eklediğinde burada görünür.</p>'}</section>
     <section><h2>Sıradaki filmler</h2>${next.length ? `<p class="sub">Haftanın filminin yorumlaması bitince ilk sıradaki öne geçer.</p><ul class="rows">${next.map(f => row('film-form', esc(f.title), dayOf(f) ? slot(f) : 'Yorumlama günü belli değil', f.id, `<span class="thumb">${poster(f, 'mini')}</span>`)).join('')}</ul>` : '<p class="sub">Sırada başka film yok. Önümüzdeki haftaların filmlerini şimdiden ekleyebilirsin.</p>'}</section>
     <section><h2>Geçmiş filmlere puan</h2><ul class="rows"><li><button type="button" role="switch" aria-checked="${!!S.pastOpen}" data-act="past-open"><span class="t"><strong>Puan ve yorum ${S.pastOpen ? 'açık' : 'kapalı'}</strong><small>${S.pastOpen ? 'Puan vermemiş üyeler geçmiş filmlere puan ve yorum ekleyebilir.' : 'Üyeler geçmiş filmlere puan ve yorum ekleyemez.'}</small></span><i class="sw"></i></button></li></ul><p class="sub under">Haftanın filmi ve puanlama bitişi henüz gelmemiş filmler bundan etkilenmez.</p></section>
