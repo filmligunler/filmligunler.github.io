@@ -1,12 +1,16 @@
 // Küçük yardımcılar: metin güvenliği, tarih, puan biçimi, ikonlar, çizim afişler.
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const num = n => n.toLocaleString('tr-TR', { maximumFractionDigits: 1 });
-export const avg = n => n.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+// Biçimleyiciler bir kez kurulur; her yazıda yeniden kurmak kalabalık arşivi yavaşlatıyordu.
+const digits = o => { const f = new Intl.NumberFormat('tr-TR', o); return n => f.format(n); };
+const dates = o => { const f = new Intl.DateTimeFormat('tr-TR', o); return iso => f.format(new Date(iso)); };
+export const num = digits({ maximumFractionDigits: 1 });
+export const avg = digits({ minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const shortDay = dates({ day: 'numeric', month: 'long' }), longDay = dates({ day: 'numeric', month: 'long', year: 'numeric' });
 // Bu yıldan önceki tarihlerde yıl da yazılır.
-export const day = iso => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
-export const clock = iso => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-export const weekday = iso => new Date(iso).toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
-export const when = iso => new Date(iso).toLocaleString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+export const day = iso => (new Date(iso).getFullYear() === new Date().getFullYear() ? shortDay : longDay)(iso);
+export const clock = dates({ hour: '2-digit', minute: '2-digit' });
+export const weekday = dates({ weekday: 'long', day: 'numeric', month: 'long' });
+export const when = dates({ weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 export const localInput = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 
 const paths = {
@@ -29,8 +33,31 @@ const scenes = [
   ([a, b, c]) => `<path d="M0 0h200v300H0z" fill="${b}"/><path d="M48 44h104v140H48z" fill="${a}"/><path d="M100 44v140M48 112h104" stroke="${c}" stroke-width="7"/><circle cx="126" cy="80" r="15" fill="#fff"/><path d="M0 214h200v86H0z" fill="${c}"/><path d="M70 214c0-34 8-46 24-46s24 12 24 46z" fill="${c}"/><circle cx="94" cy="154" r="17" fill="${c}"/>`,
   ([a, b, c]) => `<circle cx="100" cy="128" r="58" fill="${b}"/><path d="M0 150q25-18 50 0t50 0 50 0 50 0v150H0z" fill="${b}" opacity=".75"/><path d="M0 188q25-18 50 0t50 0 50 0 50 0v112H0z" fill="${c}"/><path d="M78 176h52l-10 18H88zM102 120v52h-26z" fill="#fff"/>`,
 ];
-export function poster(f, cls = '') {
-  if (/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(f.poster || '')) return `<div class="poster ${cls}" data-poster="${esc(f.id)}"><img src="${f.poster}" alt="${esc(f.title)} afişi"></div>`;
+// Afiş yazı (data:) olarak saklanır; sayfaya gömmek yerine kısa bir dosya adresi verilir, tarayıcı onu bir kez açar.
+const shots = new Map();
+const IMAGE = /^data:(image\/(?:jpeg|png|webp));base64,[\w+/=]+$/;
+function posterUrl(data) {
+  if (!shots.has(data)) {
+    let url = '';
+    try {
+      const type = IMAGE.exec(data)?.[1], raw = type ? atob(data.slice(data.indexOf(',') + 1)) : '', bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      if (raw) url = URL.createObjectURL(new Blob([bytes], { type }));
+    } catch { /* bozuk afiş: çizim görünür */ }
+    shots.set(data, url);
+  }
+  return shots.get(data);
+}
+// Afişleri ekran çizildikten sonra arkada hazırlar; arşiv açılırken bekletmez.
+export async function warmPosters(films) {
+  for (const { poster: data } of films) if (data && !shots.has(data) && IMAGE.test(data)) try {
+    const blob = await (await fetch(data)).blob();
+    if (!shots.has(data)) shots.set(data, URL.createObjectURL(blob));
+  } catch { /* gerekince posterUrl açar */ }
+}
+export function poster(f, cls = '', lazy = false) {
+  const url = f.poster && posterUrl(f.poster);
+  if (url) return `<div class="poster ${cls}" data-poster="${esc(f.id)}"><img src="${url}" alt="${esc(f.title)} afişi"${lazy ? ' loading="lazy" decoding="async"' : ''}></div>`;
   let h = 7;
   for (const c of f.title) h = (h * 31 + c.codePointAt(0)) >>> 0;
   const t = tones[h % tones.length];

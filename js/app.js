@@ -1,6 +1,6 @@
 import { CONFIG } from './config.js';
 import { store } from './store.js';
-import { esc, num, avg, day, clock, when, weekday, localInput, icon, poster, shrink, cleanName } from './ui.js';
+import { esc, num, avg, day, clock, when, weekday, localInput, icon, poster, shrink, cleanName, warmPosters } from './ui.js';
 
 const $ = s => document.querySelector(s);
 const app = $('#app'), sheet = $('#sheet');
@@ -91,8 +91,9 @@ const soon = f => f.rateAt && !over(f) ? `<p class="hint soon">${open(f) ? 'Yoru
 
 function results(f) {
   const rs = ratingsOf(f).sort((a, b) => b.score - a.score), m = mean(f);
-  return ticket(`<div class="dial">${ring(m)}<div><b>${m == null ? '–' : avg(m)}</b><small>grubun puanı</small></div></div>${facts(f)}`,
+  return ticket(`<div class="arch">${poster(f, 'hero')}</div>${facts(f)}`,
     `<p><small>Tarih</small>${day(f.rateAt)}</p><p><small>Puan veren</small>${rs.length} kişi</p>`) + soon(f) +
+    (m == null ? '' : `<div class="dial mean">${ring(m)}<div><b>${avg(m)}</b><small>grubun puanı</small></div></div>`) +
     (rs.length ? `<ul class="rows votes">${rs.map(r => voter(f, r)).join('')}</ul>` : empty(over(f) ? 'Bu filme puan verilmedi' : 'Henüz puan verilmedi', 'İlk puanı sen verebilirsin.'));
 }
 
@@ -113,9 +114,13 @@ function ratingForm(f) {
   </form>`;
 }
 
-const filmRow = f => {
+// Arşivde ekran dışındaki biletler çizilmez (content-visibility); boyları hatırlanır ki geri dönünce liste kaymasın.
+const heights = new Map();
+const keepHeights = () => document.querySelectorAll('#list .co').forEach(e => heights.set(e.hash, e.offsetHeight));
+const filmRow = (f, lazy = false) => {
   const m = mean(f);
-  return `<a class="co" href="#film/${f.id}"><span class="in">${poster(f, 'mini')}<span class="t"><strong>${esc(f.title)}</strong>${f.director ? `<span>${esc(f.director)}</span>` : ''}<span>${day(f.rateAt)}</span></span><b>${m == null ? '–' : avg(m)}</b></span></a>`;
+  const h = heights.get(`#film/${f.id}`);
+  return `<a class="co" href="#film/${f.id}"${h ? ` style="--h:${h}px"` : ''}><span class="in">${poster(f, 'mini', lazy === true)}<span class="t"><strong>${esc(f.title)}</strong>${f.director ? `<span>${esc(f.director)}</span>` : ''}<span>${day(f.rateAt)}</span></span><b>${m == null ? '–' : avg(m)}</b></span></a>`;
 };
 
 /* ---------- ekranlar ---------- */
@@ -146,14 +151,17 @@ const sorted = () => sort === 'top' ? past().sort((a, b) => (mean(b) ?? -1) - (m
 let query = '';     // arşiv araması; filme girip dönünce korunur, alttaki Arşiv sekmesine basınca temizlenir
 // Büyük küçük harf ve Türkçe harf farkı aranmaz: "sarki" yazınca "Şarkı" bulunur.
 const plain = s => String(s ?? '').toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+let found = '';     // başlığın altındaki film sayısı, aramada bulunan sayı
 function archiveRows() {
   const words = plain(query).split(' ').filter(Boolean);
-  const list = sorted().filter(f => { const t = plain(`${f.title} ${f.director}`); return words.every(w => t.includes(w)); });
-  return list.map(filmRow).join('') || '<p class="hint">Bu aramaya uyan film yok.</p>';
+  const list = !words.length ? sorted() : sorted().filter(f => { const t = plain(`${f.title} ${f.director}`); return words.every(w => t.includes(w)); });
+  found = `${list.length} film${words.length ? ' bulundu' : ''}`;
+  return list.map((f, i) => filmRow(f, i > 5)).join('') || '<p class="hint">Bu aramaya uyan film yok.</p>';
 }
 function viewArchive() {
+  const rows = archiveRows();
   return `${head('Biletlerimiz')}<main>${past().length
-    ? `<section><input id="find" type="search" value="${esc(query)}" placeholder="Film ya da yönetmen ara" aria-label="Arşivde ara" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><select id="sort" aria-label="Sırala"><option value="new">En yeni</option><option value="top"${sort === 'top' ? ' selected' : ''}>En yüksek puan</option></select><div id="list" aria-live="polite">${archiveRows()}</div></section>`
+    ? `<section><p class="sub mid" id="found-n">${found}</p><input id="find" type="search" value="${esc(query)}" placeholder="Film ya da yönetmen ara" aria-label="Arşivde ara" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><select id="sort" aria-label="Sırala"><option value="new">En yeni</option><option value="top"${sort === 'top' ? ' selected' : ''}>En yüksek puan</option></select><div id="list" aria-live="polite">${rows}</div></section>`
     : ticket(mascot + '<div><h2>Koleksiyon boş</h2></div>', '<p>Sonuçları açılan filmlerin biletleri burada birikir.</p>')}</main>`;
 }
 
@@ -291,7 +299,7 @@ document.addEventListener('click', e => { const a = e.target.closest('a[href^="#
 
 let shown = '';             // son çizilen verinin özeti; değişmediyse ekran yeniden çizilmez
 const digest = s => s && JSON.stringify({ ...s, now: 0, skew: 0 }, (k, v) => k === 'poster' ? 0 : v);
-async function refresh() { S = await store.load(); shown = digest(S); render(); }
+async function refresh() { S = await store.load(); shown = digest(S); render(); if (S) warmPosters(past()); }
 // Başkalarının değişikliklerini arka planda alır; yazı yazan ya da pencere açan kişiyi bölmez.
 // force: sonuçlar açıldı; şimdi yenilenemezse birkaç saniye sonra tekrar denenir.
 async function quiet(force) {
@@ -302,7 +310,7 @@ async function quiet(force) {
     const next = await store.load();
     if (turning || sheet.open) return later();
     if (!force && digest(next) === shown) return;
-    S = next; shown = digest(next); render();
+    S = next; shown = digest(next); render(); warmPosters(past());
   } catch { later(); }
 }
 async function start() {
@@ -317,21 +325,26 @@ nav.setAttribute('aria-label', 'Bölümler');
 nav.innerHTML = tabs.map(([k, l]) => `<a href="#${k}">${k === 'grup' ? `<img src="icons/logo.png" width="66" height="66" alt="${l}" decoding="sync">` : `${icon(k)}<span>${l}</span>`}</a>`).join('');
 // Sayfayı çizer. Daha önce açılmış görseller yeniden yüklenmez, aynı öğe taşınır; böylece geçişte titremezler.
 const pics = new Map();
-function paint(html, tab) {
+// Aramada ve sıralamada yalnızca liste değişir.
+const listAgain = () => { swap($('#list'), archiveRows()); $('#found-n').textContent = found; };
+function swap(root, html) {
   const t = document.createElement('template'), used = new Set(), moves = [];
   t.innerHTML = html;
   for (const img of t.content.querySelectorAll('img')) {
     const src = img.getAttribute('src'), pool = pics.get(src) || pics.set(src, []).get(src);
     const old = pool.find(p => !used.has(p) && p.complete && p.naturalWidth);
-    if (!old) { img.decoding = 'sync'; used.add(img); pool.push(img); continue; }
-    for (const a of [...old.attributes]) if (!['src', 'decoding'].includes(a.name) && !img.hasAttribute(a.name)) old.removeAttribute(a.name);
-    for (const a of img.attributes) if (a.name !== 'src') old.setAttribute(a.name, a.value);
+    if (!old) { if (img.loading !== 'lazy') img.decoding = 'sync'; used.add(img); pool.push(img); continue; }
+    for (const a of [...old.attributes]) if (!['src', 'decoding', 'loading'].includes(a.name) && !img.hasAttribute(a.name)) old.removeAttribute(a.name);
+    for (const a of img.attributes) if (!['src', 'decoding', 'loading'].includes(a.name)) old.setAttribute(a.name, a.value);
     const gap = document.createElement('i');
     used.add(old); img.replaceWith(gap); moves.push([gap, old]);
   }
   for (const [src, pool] of pics) pics.set(src, pool.filter(p => used.has(p) || p.complete && p.naturalWidth));
-  app.replaceChildren(t.content);
+  root.replaceChildren(t.content);
   for (const [gap, old] of moves) gap.replaceWith(old);   // şablona konan görsel baştan yüklenir, o yüzden en son yerleşir
+}
+function paint(html, tab) {
+  swap(app, html);
   if (!tab) return nav.remove();
   for (const a of nav.children) a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   const i = tabs.findIndex(([k]) => k === tab);
@@ -347,6 +360,7 @@ function render() {
   const key = routes[route] ? route : 'film';
   const tab = !id ? key : key === 'film' ? (S.films.some(f => f.id === id && !over(f)) ? 'film' : 'arsiv') : id === S.me.id ? 'profil' : 'grup';
   const moved = location.hash !== lastRoute;
+  keepHeights();
   if (moved && lastRoute !== null) spots.set(lastRoute, scrollY);
   if (moved && toTop === '#arsiv' && toTop === location.hash) query = '';
   // Yönet yalnızca başkanlarda, ana sayfaların sağ üstünde durur; alt bar herkeste aynıdır.
@@ -587,7 +601,7 @@ const keepDraft = () => {
 document.addEventListener('input', e => {
   if (e.target.id === 'score') pickScore();
   if (e.target.id === 'f-search') searchSoon(e.target.value);
-  if (e.target.id === 'find') { query = e.target.value; $('#list').innerHTML = archiveRows(); }
+  if (e.target.id === 'find') { query = e.target.value; listAgain(); }
   if (e.target.closest('[data-form=rating]')) keepDraft();
 });
 // Puan halkası: parmak nereye giderse halka oraya kadar dolar.
@@ -657,7 +671,7 @@ document.addEventListener('touchcancel', ptrEnd);
 document.addEventListener('change', e => {
   if (e.target.id !== 'sort') return;
   sort = e.target.value;
-  $('#list').innerHTML = archiveRows();
+  listAgain();
 });
 // Arama kutusunda Enter formu kaydetmesin; puan kutusunda sıradaki üyeye geçsin.
 document.addEventListener('keydown', e => {
@@ -681,7 +695,7 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { quiet(); });
 setInterval(() => quiet(), 60000);
 
-store.onPoster = f => document.querySelectorAll(`[data-poster="${CSS.escape(f.id)}"]`).forEach(el => { el.outerHTML = poster(f, el.className.replace('poster', '').trim()); });
+store.onPoster = async f => { await warmPosters([f]); document.querySelectorAll(`[data-poster="${CSS.escape(f.id)}"]`).forEach(el => { el.outerHTML = poster(f, el.className.replace('poster', '').trim(), !!el.closest('#list')); }); };
 readInvite();
 const updated = sessionStorage.getItem('yeni-surum');   // çekince yeni sürüme geçildi: yarım kalan puan geri gelsin
 if (updated) { sessionStorage.removeItem('yeni-surum'); draft = JSON.parse(updated); }
