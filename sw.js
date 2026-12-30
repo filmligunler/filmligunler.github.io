@@ -1,6 +1,6 @@
 // Önce internetten al (güncellemeler hemen gelsin), bağlantı yoksa saklanan kopyayı aç.
 // Yayında artır; index.html içindeki ?v= ile aynı olmalı.
-const V = 40, CACHE = 'filmligunler-' + V;
+const V = 41, CACHE = 'filmligunler-' + V;
 const SHELL = ['./', 'css/app.css?v=' + V, 'js/app.js?v=' + V, 'js/acilis.js', 'js/ui.js', 'js/config.js', 'js/store.js', 'js/store-demo.js', 'js/store-supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/logo.png', 'icons/misir.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('filmligunler-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

@@ -1,4 +1,4 @@
-import { enterFilm, leaveWelcome, playIntro } from './acilis.js';
+import { enterFilm, guard, leaveWelcome, playIntro, playStar } from './acilis.js';
 import { CONFIG } from './config.js';
 import { store } from './store.js';
 import { esc, num, avg, day, clock, when, weekday, localInput, icon, poster, shrink, cleanName, warmPosters } from './ui.js';
@@ -269,7 +269,7 @@ function viewStars() {
 function starSheet(id) {
   const list = starList(id).filter(s => s.reason);
   openSheet(esc(name(id)), `<div class="total">${avatar(S.members.find(m => m.id === id))}<p><small>Toplam</small><span>${starsOf(id)} yıldız ${icon('yildiz')}</span></p></div>
-    ${list.length ? `<ul class="log">${list.map(s => `<li><div><p>${esc(s.reason)}</p><small>${s.delta === -1 ? 'Yıldız silindi, ' : ''}${day(s.at)}</small></div></li>`).join('')}</ul>` : ''}`);
+    ${list.length ? `<ul class="log">${list.map(s => `<li><div><p>${esc(s.reason)}</p><small>${s.delta === -1 ? 'Yıldız silindi, ' : s.delta > 1 ? `${s.delta} yıldız, ` : ''}${day(s.at)}</small></div></li>`).join('')}</ul>` : ''}`);
 }
 
 const avatar = (m, bg = m?.bg) => `<i class="av" aria-hidden="true"${bg ? ` style="background:${esc(bg)}"` : ''}>${m?.img ? `<img src="${esc(m.img)}" alt="">` : esc([...(m?.name || '?')][0].toLocaleUpperCase('tr'))}</i>`;
@@ -548,11 +548,35 @@ const onFilm = () => ['', '#film'].includes(location.hash) && !$('.welcome');
 function intro() {
   if (!S) return;
   const justOpened = opening; opening = false;
+  if (justOpened) starAt = performance.now() + (onFilm() ? 1300 : 500);   // yıldız, sayfa yerleşince kalkar
   const key = `filmligunler-perde3:${S?.me.id}`;
   if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   if (localStorage.getItem(key)) { if (justOpened && !updated && onFilm()) enterFilm(); return; }
   localStorage.setItem(key, '1');
   playIntro({ name: esc(S.me.name), face: avatar(self(), !asNew && S.me.bg || bgPick || COLORS[0][0]) });
+}
+// Yeni kazanılan yıldızlar bir kez kutlanır; en son hangisinin görüldüğü sunucuda durur. Yıldız varken animasyon bitene kadar ekrana dokunulamaz.
+let fameTimer, starAt = 0, unguard = null;
+const free = () => { unguard?.(); unguard = null; };
+function fame() {
+  clearTimeout(fameTimer);
+  if (!S?.me.starSeen) return free();
+  const key = `filmligunler-yildiz:${S.me.id}`, local = localStorage.getItem(key) || '', seen = local > S.me.starSeen ? local : S.me.starSeen;
+  const mine = starList(S.me.id), fresh = mine.filter(s => s.at > seen), n = starSum(fresh);
+  if (n < 1) return free();   // yeni yıldız yok ya da verilip silinmiş
+  // Pencere açıkken, yazı yazarken ya da puan verirken araya girmez.
+  if (document.hidden || sheet.open || turning || $('.fame,.welcome') || document.activeElement?.matches('input:not([type=range]),textarea,select')) { free(); fameTimer = setTimeout(fame, 600); return; }
+  unguard ||= guard();
+  if ($('.intro,.flyer') || performance.now() < starAt) { fameTimer = setTimeout(fame, 100); return; }
+  const given = [];
+  for (const s of fresh) if (s.delta !== -1 && starSum(given) < n) given.push(s);   // silinen varsa eskiler sayılmaz
+  playStar({ face: avatar(self()), count: n, reasons: given.map(s => s.reason).filter(Boolean).map(esc) }).then(() => {
+    localStorage.setItem(key, mine[0].at);
+    if (S) { S.me.starSeen = mine[0].at; shown = digest(S); }
+    store.starSeen(mine[0].at).catch(() => {});   // bağlantı yoksa bu telefondaki kayıt yeter
+    fame();
+  });
+  free();
 }
 // Yalnızca deneme sürümünde: animasyonu istendiği kadar oynatan düğme.
 if (store.isDemo) {
@@ -560,13 +584,15 @@ if (store.isDemo) {
   document.body.classList.add('is-demo');
 }
 function replay(kind) {
+  const many = { star: 1, star3: 3 }[kind];
+  if (many) { closeSheet(); playStar({ face: avatar(self()), count: many, reasons: ['Parazit tartışmasını açan yorum', 'Dört haftadır ilk puan veren üye', 'Film gecesinin sunumu'].slice(0, many) }); return; }
   closeSheet(); asNew = kind === 'new'; bgPick = '';
   if (kind === 'open') opening = true; else localStorage.removeItem(`filmligunler-perde3:${S.me.id}`);
   if (location.hash && location.hash !== '#film') location.hash = '#film'; else render();   // hash değişince sayfa kendisi çizilir
 }
 function render() {
   if (!S) { revealAt = null; asNew = false; opening = true; document.body.classList.remove('in'); paint(viewAuth()); return; }
-  queueMicrotask(intro);
+  queueMicrotask(intro); queueMicrotask(fame);
   if (S.me.isMod) localStorage.setItem(INVITE, S.inviteCode);   // kendi yenilediği kodla yeniden girebilsin
   document.body.classList.add('in');
   if (!S.me.bg || asNew) { revealAt = null; paint(viewWelcome()); return; }
@@ -715,7 +741,7 @@ const acts = {
   'old-form': () => oldForm(),
   'pick-film': pickFilm,
   'del-film': id => ask('Film silinsin mi?', 'Filme verilen bütün puanlar ve yorumlar da silinir. Bu işlem geri alınamaz.', 'Filmi sil', async () => { await store.deleteFilm(id); location.hash = 'yonet'; await done('Film silindi.'); }),
-  'star-form': () => openSheet('Yıldız ver', `<form data-form="star"><label for="f-memberId">Kime?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>${field('reason', 'Sebebi (isteğe bağlı)', 'maxlength="140"')}<button class="main">Yıldızı ver</button></form>`),
+  'star-form': () => openSheet('Yıldız ver', `<form data-form="star"><label for="f-memberId">Kime?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select><fieldset class="give"><legend>Kaç yıldız?</legend><div>${[1, 2, 3, 4, 5].map(k => `<label><input type="radio" name="count" value="${k}" aria-label="${k} yıldız"${k === 1 ? ' checked' : ''}>${icon('yildiz')}</label>`).join('')}<output>1 yıldız</output></div></fieldset>${field('reason', 'Sebebi (isteğe bağlı)', 'maxlength="140"')}<button class="main">Yıldızı ver</button></form>`),
   stars: starSheet,
   seen: id => { location.hash = `izlenen/${id}`; },
   'unstar-form': () => openSheet('Yıldız sil', `<form data-form="unstar"><label for="f-memberId">Kimden?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().filter(m => starsOf(m.id)).map(m => `<option value="${esc(m.id)}">${esc(m.name)} (${starsOf(m.id)} yıldız)</option>`).join('')}</select>${field('reason', 'Sebebi (isteğe bağlı)', 'maxlength="140"')}<button class="main">Yıldızı sil</button></form>`),
@@ -734,7 +760,7 @@ const acts = {
   'del-member': id => ask('Üye pasif yapılsın mı?', `${esc(name(id))} grupta görünmez ve giriş yapamaz. Puanları ve yorumları filmlerde kalır. İstediğin zaman Yönet sayfasından yeniden aktif yaparsın.`, 'Pasif yap', async () => { await store.removeMember(id); await done(`${name(id)} pasif yapıldı.`); }),
   'restore-member': async id => { await store.restoreMember(id); await done(`${name(id)} yeniden aktif.`); },
   'renew-code': () => ask('Davet kodu yenilensin mi?', 'Eski davet linkiyle artık giriş yapılamaz. Şimdi girmiş olanlar etkilenmez; gruba yeni linki göndermen gerekir.', 'Kodu yenile', async () => { await store.renewCode(); await done('Davet kodu yenilendi.'); }),
-  'replay-form': () => openSheet('Animasyonu oynat', `<p>Hangi üyenin göreceği hâli oynasın?</p><div class="acts">${btn('replay', 'İlk kez giren üye', 'main', 'data-id="new"')}${btn('replay', 'Profili hazır üye', '', 'data-id="old"')}${btn('replay', 'Sonraki açılışlar', '', 'data-id="open"')}</div>`),
+  'replay-form': () => openSheet('Animasyonu oynat', `<p>Hangi üyenin göreceği hâli oynasın?</p><div class="acts">${btn('replay', 'İlk kez giren üye', 'main', 'data-id="new"')}${btn('replay', 'Profili hazır üye', '', 'data-id="old"')}${btn('replay', 'Sonraki açılışlar', '', 'data-id="open"')}${btn('replay', 'Yıldız kazanınca', '', 'data-id="star"')}${btn('replay', 'Üç yıldız birden', '', 'data-id="star3"')}</div>`),
   replay,
   'reset-demo': () => ask('Örnek veriler sıfırlansın mı?', 'Denerken yaptığın bütün değişiklikler silinir.', 'Sıfırla', async () => { await store.resetDemo(); draft = null; localStorage.removeItem(INVITE); location.hash = ''; await done('Örnek veriler yenilendi.'); }),
   'share-film': () => share(texts.film(current())),
@@ -782,6 +808,7 @@ const forms = {
   bg: async () => {
     const first = !S.me.bg || asNew, exit = first && leaveWelcome();
     try { await Promise.all([store.setBg(bgPick), exit?.gone]); } catch (e) { exit?.undo?.(); throw e; }
+    if (first) starAt = performance.now() + 2500;
     bgPick = ''; asNew = false; closeSheet(); await refresh();
     if (first && onFilm()) exit.land();
     toast(first ? 'Profilin hazır.' : 'Rengin değişti.');
@@ -817,7 +844,11 @@ const forms = {
     if (n == null) throw Error(`Puan ${CONFIG.scoreMin} ile ${CONFIG.scoreMax} arasında olmalı, en fazla bir ondalıkla (7,5 gibi).`);
     await store.setRating(el.dataset.id, d.film, n, d.comment); await done(`${name(el.dataset.id)}: puan kaydedildi.`);
   },
-  star: async d => { await store.addStar(d.memberId, d.reason); await refresh(); offerShare(`${esc(name(d.memberId))} bir yıldız kazandı`, `⭐ *${name(d.memberId)}* bir yıldız kazandı!${d.reason.trim() ? `\n${d.reason.trim()}` : ''}`); },
+  star: async d => {
+    const n = +d.count, won = `${n > 1 ? n : 'bir'} yıldız kazandı`;
+    await store.addStar(d.memberId, d.reason, n); await refresh();
+    offerShare(`${esc(name(d.memberId))} ${won}`, `⭐ *${name(d.memberId)}* ${won}!${d.reason.trim() ? `\n${d.reason.trim()}` : ''}`);
+  },
   unstar: async d => { await store.removeStar(d.memberId, d.reason); await done(`${name(d.memberId)}: bir yıldız silindi.`); },
   news: async d => { await store.addNews(d.text); await refresh(); offerShare('Duyuru yayınlandı', `📣 ${d.text}`); },
 };
@@ -826,6 +857,11 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   try { await acts[b.dataset.act](b.dataset.id); } catch (err) { toast(err.message); }
+});
+document.addEventListener('change', e => {
+  if (!e.target.matches('.give input')) return;
+  const n = +e.target.value, f = e.target.form;
+  f.querySelector('.give output').textContent = `${n} yıldız`; f.querySelector('.main').textContent = n > 1 ? `${n} yıldız ver` : 'Yıldızı ver';
 });
 document.addEventListener('submit', async e => {
   const el = e.target, fn = forms[el.dataset.form];

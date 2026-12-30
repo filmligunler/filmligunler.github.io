@@ -111,13 +111,14 @@ export const store = {
   async load() {
     const u = me();
     if (!u) return null;
+    if (!u.starSeen) { u.starSeen = new Date().toISOString(); save(); }   // var olan yıldızlar kutlanmaz
     const next = queue(), films = [...db.films.filter(revealed).sort((a, b) => a.rateAt.localeCompare(b.rateAt)), ...next];
     const current = currentFilm();
     const open = new Set(films.filter(shared).map(f => f.id));
     const rated = {};
     for (const r of db.ratings) (rated[r.filmId] ||= []).push(r.memberId);
     return structuredClone({
-      me: { id: u.id, name: u.name, isMod: u.isMod, bg: u.bg },
+      me: { id: u.id, name: u.name, isMod: u.isMod, bg: u.bg, starSeen: u.starSeen },
       inviteCode: u.isMod ? db.inviteCode : null,
       members: db.members.map(({ art, ...m }) => ({ ...m, img: artUrl(art) })),
       pastOpen: u.isMod ? db.pastOpen !== false : null,
@@ -202,10 +203,12 @@ export const store = {
     save();
   },
 
-  async addStar(memberId, reason) {
+  async addStar(memberId, reason, count) {
     mod(); member(memberId);
-    db.stars.push({ id: id(), memberId, reason: reason.trim(), at: new Date().toISOString() }); save();
+    if (!(count >= 1 && count <= 5)) fail('Bir seferde 1 ile 5 arasında yıldız verilebilir.');
+    db.stars.push({ id: id(), memberId, reason: reason.trim(), delta: count, at: new Date().toISOString() }); save();
   },
+  async starSeen(at) { user().starSeen = at; save(); },
   async removeStar(memberId, reason) {
     mod(); member(memberId);
     if (db.stars.reduce((t, s) => t + (s.memberId === memberId ? s.delta || 1 : 0), 0) < 1) fail('Bu üyenin silinecek yıldızı yok.');

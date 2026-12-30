@@ -213,3 +213,26 @@ details{background:var(--pink);border-radius:24px;padding:0 20px}summary{min-hei
 /* alt barda Profil: üyenin kendi çizimi */
 nav .av{width:32px;height:32px;font-size:15px;box-shadow:0 0 0 1.5px #fffbf5,0 0 0 2.5px var(--rose);transition:transform .4s cubic-bezier(.3,1.35,.5,1),box-shadow .25s}nav .av img,nav [aria-current] .av img{width:100%;height:100%;margin:0;background:none;border-radius:0;box-shadow:none;transform:none}
 nav [aria-current] .av{transform:translateY(-10px) scale(.82);box-shadow:0 0 0 1.5px #fffbf5,0 0 0 3px var(--red)}
+/* kazanılan yıldız (js/acilis.js playStar): .hit yıldız kondu, .ready dokunuş beklenir, .bye yıldız yuvasına döner */
+.fame{position:fixed;inset:0;z-index:30;overflow:hidden;text-align:center;outline:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:#0000}
+.fame .veil{position:absolute;inset:0;background:#fff6eaf9;animation:in-dark .5s ease-out both}
+.fame{--mid:36%}.fame.many{--mid:29%}.fame.many p{-webkit-line-clamp:2}.guard{position:fixed;inset:0;z-index:30;touch-action:none}
+.fame .who,.fame .pops{position:absolute;left:50%;top:var(--mid)}.fame .who{width:0;height:0}
+.fame .pic{animation:in-pop .5s .55s cubic-bezier(.3,1.5,.5,1) both}.fame .pic .av{width:168px;height:168px;margin:-84px;font-size:72px;border:6px solid #fffbf5;box-shadow:0 2px 10px #64273333}
+/* yıldız: krem kenar, uygulamadaki çizgi, konunca ortadan dolan kırmızı */
+.fame .won{position:absolute}.fame .won>div{position:absolute;inset:0;color:var(--red);animation:fm-wake .48s ease-in-out}.fame .won .i{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:var(--rose)}
+.fame .won .i:first-child{stroke:#fffbf5;stroke-width:4.4}.fame .won .i:last-child{fill:currentColor;transform:scale(0);transform-origin:50% 54%;transition:transform .28s ease-out}.fame .won.on .i:last-child{transform:none}.fame.bye .won .i:last-child{transform:scale(0);transition:transform .35s .5s ease-in}
+.fame .pops i{position:absolute;width:40px;height:40px;margin:-20px;opacity:0;color:var(--red)}.fame .pops b{display:block}.fame .pops .i{display:block;width:40px;height:40px;fill:var(--pink)}.fame .pops i:nth-child(3n) .i{fill:currentColor}.fame .pops i:nth-child(3n+1){color:var(--rose)}
+.fame .on i{animation:in-side 1.75s var(--d) cubic-bezier(.12,.62,.55,1)}.fame .on b{animation:in-toss 1.75s var(--d) both}
+.fame .say{position:absolute;left:20px;right:20px;top:calc(var(--mid) + 122px);display:grid;justify-items:center;gap:8px;opacity:0}.fame.hit .say{opacity:1;animation:fm-text .45s .12s ease-out backwards}
+.fame h2{margin:0;font-size:28px;color:var(--red)}.fame p{margin:0;max-width:310px;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.fame small{margin-top:14px;font-size:15px;color:var(--dim);opacity:0}.fame.ready small{animation:fm-hint 2s ease-in-out infinite}
+.fame.bye .pic,.fame.bye .say,.fame.bye .pops{animation:in-fade .3s both}.fame.bye .veil{animation:in-fade .6s .2s both}
+@keyframes fm-wake{0%,to{transform:none}25%{transform:rotate(-16deg)}50%{transform:rotate(14deg) scale(1.1)}75%{transform:rotate(-10deg) scale(1.15)}}@keyframes fm-text{from{opacity:0;transform:translateY(14px)}}@keyframes fm-hint{0%,to{opacity:.4}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.fame *{animation:none!important;transition:none!important}.fame.ready small{opacity:1}}
+/* alt barda Yıldızlar: tablodaki gibi içi dolu */
+nav a[href="#yildiz"] .i{fill:var(--rose);color:var(--red)}
+/* yıldız verirken sayı seçimi: seçilene kadar olan yıldızlar dolar */
+.give{border:0;margin:14px 0 0;padding:0}.give legend{padding:0}.give div{display:flex;align-items:center;margin-left:-8px}.give label{position:relative;margin:0;width:46px;height:48px;display:grid;place-items:center;cursor:pointer;-webkit-tap-highlight-color:#0000}
+.give input{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer}.give .i{width:32px;height:32px;color:var(--rose);transition:fill .15s,color .15s,scale .2s}.give label:has(input:checked) .i,.give label:has(~label input:checked) .i{fill:var(--red);color:var(--red)}
+.give input:active+.i{scale:1.15}.give input:focus-visible+.i{outline:2px solid var(--red);outline-offset:3px;border-radius:8px}.give output{margin-left:auto;color:var(--red);font-size:18px;white-space:nowrap}

@@ -107,8 +107,12 @@ create table if not exists fg.stars (
 -- Yıldızın sebebi isteğe bağlı (önceki kurulumlarda zorunluydu).
 alter table fg.stars drop constraint if exists stars_reason_check;
 alter table fg.stars add constraint stars_reason_check check (char_length(reason) <= 140);
--- delta: 1 verilen, -1 silinen yıldız.
-alter table fg.stars add column if not exists delta smallint not null default 1 check (delta in (1, -1));
+-- delta: verilen yıldız sayısı (1-5), -1 silinen yıldız.
+alter table fg.stars add column if not exists delta smallint not null default 1;
+alter table fg.stars drop constraint if exists stars_delta_check;
+alter table fg.stars add constraint stars_delta_check check (delta = -1 or delta between 1 and 5);
+-- Üyenin kutlamasını gördüğü son yıldızın zamanı. Eklendiği an var olan yıldızlar görülmüş sayılır.
+alter table fg.members add column if not exists star_seen timestamptz not null default now();
 create table if not exists fg.news (
   id uuid primary key default gen_random_uuid(),
   text text not null check (char_length(text) between 1 and 1000),
@@ -233,7 +237,7 @@ begin
   begin u := fg.me(p_token); exception when raise_exception then return null; end;
   return jsonb_build_object(
     'now', now(), 'current', cur,
-    'me', jsonb_build_object('id', u.id, 'name', u.name, 'isMod', u.is_mod, 'bg', u.bg),
+    'me', jsonb_build_object('id', u.id, 'name', u.name, 'isMod', u.is_mod, 'bg', u.bg, 'starSeen', u.star_seen),
     'inviteCode', case when u.is_mod then (select invite_code from fg.settings) end,
     'pastOpen', case when u.is_mod then (select past_open from fg.settings) end,
     'members', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'isMod', is_mod, 'active', active, 'bg', bg, 'artRev', case when art = '' then '' else left(fg.hash(art), 12) end) order by joined_at, id), '[]') from fg.members),
@@ -432,13 +436,20 @@ create or replace function public.fg_delete_film(p_token text, p_id uuid) return
 language plpgsql volatile security definer set search_path = '' as $$
 begin perform fg.moderator(p_token); delete from fg.films where id = p_id; end $$;
 
-create or replace function public.fg_add_star(p_token text, p_member uuid, p_reason text) returns void
+drop function if exists public.fg_add_star(text, uuid, text);
+create or replace function public.fg_add_star(p_token text, p_member uuid, p_reason text, p_count int default 1) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 begin
   perform fg.moderator(p_token);
+  if p_count is null or p_count not between 1 and 5 then raise exception 'Bir seferde 1 ile 5 arasında yıldız verilebilir.'; end if;
   if not exists (select 1 from fg.members where id = p_member and active) then raise exception 'Üye bulunamadı.'; end if;
-  insert into fg.stars (member_id, reason) values (p_member, left(trim(coalesce(p_reason, '')), 140));
+  insert into fg.stars (member_id, reason, delta) values (p_member, left(trim(coalesce(p_reason, '')), 140), p_count);
 end $$;
+-- Yıldız kutlaması görüldü; aynı yıldız başka telefonda yeniden oynamaz.
+create or replace function public.fg_star_seen(p_token text, p_at timestamptz) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare u fg.members := fg.me(p_token);
+begin update fg.members set star_seen = greatest(star_seen, least(p_at, now())) where id = u.id; end $$;
 
 -- Yıldız silme: kayıt silinmez, sebebiyle birlikte -1 yazılır; toplam sıfırın altına inmez.
 drop function if exists public.fg_delete_star(text, uuid);
@@ -568,8 +579,8 @@ begin
   end loop;
   for r in update fg.stars set told = true where not told returning member_id, reason, delta, at loop
     if r.at > now() - interval '3 hours' then
-      perform fg.push_say(array[r.member_id], case r.delta when 1 then 'Bir yıldız kazandın' else 'Bir yıldız kaybettin' end,
-        coalesce(nullif(r.reason, ''), case r.delta when 1 then 'Tebrikler!' else 'Yıldızlarını uygulamadan görebilirsin.' end), '#yildiz', 86400);
+      perform fg.push_say(array[r.member_id], case when r.delta > 1 then r.delta || ' yıldız kazandın' when r.delta = 1 then 'Bir yıldız kazandın' else 'Bir yıldız kaybettin' end,
+        coalesce(nullif(r.reason, ''), case when r.delta > 0 then 'Tebrikler!' else 'Yıldızlarını uygulamadan görebilirsin.' end), '#yildiz', 86400);
     end if;
   end loop;
 
