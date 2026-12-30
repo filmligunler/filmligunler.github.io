@@ -46,13 +46,20 @@ alter table fg.films add column if not exists imdb_id text not null default '' c
 alter table fg.films add column if not exists imdb_rating numeric(3,1) check (imdb_rating between 1 and 10);
 -- old: uygulamadan önce izlenmiş film; puanlarını başkan girer ve düzeltir.
 alter table fg.films add column if not exists old boolean not null default false;
--- Yorumlama: start_at başlangıç (puan ve yorumlar o an herkese açılır), rate_at bitiş (sıradaki film öne geçer). İkisi de boş olabilir; saat belli değilse yalnızca day yazılır.
+-- Yorumlama: start_at başlangıç (puan ve yorumlar o an herkese açılır), rate_at yorumlama gününün gece yarısı (film arşive geçer, sıradaki öne gelir). İkisi de boş olabilir; saat belli değilse yalnızca day yazılır.
 alter table fg.films alter column rate_at drop not null;
 alter table fg.films add column if not exists start_at timestamptz;
 alter table fg.films add column if not exists day date;
 alter table fg.films add column if not exists added_at timestamptz not null default now();
--- open_end: bitiş saati yazılmadı; film başlangıçtan bir gün sonra arşive geçer (rate_at öyle hesaplanır, ekranda görünmez).
+-- open_end: bitiş saati yazılmadı.
 alter table fg.films add column if not exists open_end boolean not null default false;
+-- end_at: ekranda görünen bitiş saati. Geçişi belirlemez; yalnızca gece yarısını aşıyorsa film o saate kadar bekler.
+create or replace function fg.day_end(t timestamptz) returns timestamptz language sql stable set search_path = '' as
+$$ select (date_trunc('day', t at time zone 'Europe/Istanbul') + interval '1 day') at time zone 'Europe/Istanbul' $$;
+alter table fg.films add column if not exists end_at timestamptz;
+update fg.films set end_at = rate_at where end_at is null and start_at is not null and not open_end;
+update fg.films set rate_at = greatest(fg.day_end(start_at), end_at) where start_at is not null and rate_at > now();
+update fg.films set rate_at = (day + 1)::timestamp at time zone 'Europe/Istanbul' where rate_at is null and day is not null;
 -- close_at: puanlamanın sessizce kapanacağı an. Yalnızca başkanlara gönderilir.
 alter table fg.films add column if not exists close_at timestamptz;
 -- past_open: geçmişteki filmlere üyeler puan ve yorum ekleyebilir mi?
@@ -241,7 +248,7 @@ begin
     'inviteCode', case when u.is_mod then (select invite_code from fg.settings) end,
     'pastOpen', case when u.is_mod then (select past_open from fg.settings) end,
     'members', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'isMod', is_mod, 'active', active, 'bg', bg, 'artRev', case when art = '' then '' else left(fg.hash(art), 12) end) order by joined_at, id), '[]') from fg.members),
-    'films', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'director', director, 'year', year, 'minutes', minutes, 'note', note, 'posterRev', poster_rev, 'genre', genre, 'overview', overview, 'imdbId', imdb_id, 'imdbRating', imdb_rating, 'startAt', start_at, 'rateAt', rate_at, 'day', day, 'old', old, 'openEnd', open_end, 'canRate', fg.can_rate(f, cur), 'closeAt', case when u.is_mod then close_at end)
+    'films', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'director', director, 'year', year, 'minutes', minutes, 'note', note, 'posterRev', poster_rev, 'genre', genre, 'overview', overview, 'imdbId', imdb_id, 'imdbRating', imdb_rating, 'startAt', start_at, 'rateAt', rate_at, 'endAt', end_at, 'day', day, 'old', old, 'openEnd', open_end, 'canRate', fg.can_rate(f, cur), 'closeAt', case when u.is_mod then close_at end)
                 order by coalesce(rate_at <= now(), false) desc, fg.film_order(f), fg.film_time(f) nulls first, added_at, id), '[]')
                 from fg.films f),
     'ratings', (select coalesce(jsonb_agg(jsonb_build_object('filmId', r.film_id, 'memberId', r.member_id, 'score', r.score, 'comment', r.comment) order by r.film_id, r.member_id), '[]')
@@ -367,13 +374,13 @@ begin perform fg.moderator(p_token); update fg.settings set past_open = coalesce
 drop function if exists public.fg_save_film(text, uuid, text, text, int, int, text, text, timestamptz);
 drop function if exists public.fg_save_film(text, uuid, text, text, int, int, text, text, timestamptz, text, text, text, numeric);
 drop function if exists public.fg_save_film(text, uuid, text, text, int, int, text, text, timestamptz, text, text, text, numeric, timestamptz, date);
--- p_poster: null = afişe dokunma, '' = afişi kaldır. p_start_at dolu, p_rate_at boşsa bitiş saati belirsizdir (open_end).
+-- p_poster: null = afişe dokunma, '' = afişi kaldır. p_rate_at yorumlamanın bitiş saatidir (end_at); p_start_at dolu, o boşsa bitiş belirsizdir (open_end).
+-- Arşive geçiş (rate_at) buradan hesaplanır: yorumlama gününün gece yarısı. Yorumlaması bitmiş filmde p_rate_at, filmin rate_at değeridir.
 create or replace function public.fg_save_film(p_token text, p_id uuid, p_title text, p_director text, p_year int, p_minutes int, p_note text, p_poster text, p_rate_at timestamptz,
   p_genre text, p_overview text, p_imdb_id text, p_imdb_rating numeric, p_start_at timestamptz default null, p_day date default null, p_close_at timestamptz default null) returns void
 language plpgsql volatile security definer set search_path = '' as $$
-declare u fg.members := fg.moderator(p_token); old fg.films; rev text; no_end boolean := p_start_at is not null and p_rate_at is null;
+declare u fg.members := fg.moderator(p_token); old fg.films; rev text; no_end boolean := p_start_at is not null and p_rate_at is null; till timestamptz := p_rate_at;
 begin
-  if no_end then p_rate_at := p_start_at + interval '1 day'; end if;
   p_title := trim(coalesce(p_title, ''));
   if p_title = '' then raise exception 'Film adını yaz.'; end if;
   if p_poster <> '' and p_poster !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$' then raise exception 'Bu görsel açılamadı, başka bir dosya dene.'; end if;
@@ -384,20 +391,22 @@ begin
   end if;
   if old.rate_at <= now() then
     if p_rate_at is distinct from old.rate_at then raise exception 'Yorumlaması bitmiş filmin zamanı değiştirilemez.'; end if;
-    p_start_at := old.start_at; p_day := old.day; no_end := old.open_end;
-  elsif no_end and p_rate_at <= now() then raise exception 'Bu başlangıç saati çok geride kaldı, ileri bir saat seç.';
-  elsif p_rate_at <= now() then raise exception 'Yorumlama bitişi ileri bir saat olmalı.';
-  elsif p_start_at >= p_rate_at then raise exception 'Yorumlama bitişi başlangıçtan sonra olmalı.';
-  elsif p_rate_at is not null then p_day := null;
+    p_start_at := old.start_at; p_day := old.day; no_end := old.open_end; till := old.end_at;
+  else
+    if p_start_at >= till then raise exception 'Yorumlama bitişi başlangıçtan sonra olmalı.'; end if;
+    if p_start_at is not null then p_rate_at := greatest(fg.day_end(p_start_at), till); p_day := null;
+    elsif p_rate_at is not null then p_day := null;
+    elsif p_day is not null then p_rate_at := (p_day + 1)::timestamp at time zone 'Europe/Istanbul'; end if;
+    if p_rate_at <= now() then raise exception 'Yorumlama günü geçmişte kaldı, ileri bir gün seç.'; end if;
   end if;
   rev := case when p_poster is null then coalesce(old.poster_rev, '') when p_poster = '' then '' else left(fg.hash(p_poster), 12) end;
   if old.id is null then
-    insert into fg.films (title, director, year, minutes, note, poster, poster_rev, rate_at, start_at, day, open_end, close_at, genre, overview, imdb_id, imdb_rating)
-      values (p_title, trim(coalesce(p_director, '')), p_year, p_minutes, trim(coalesce(p_note, '')), coalesce(p_poster, ''), rev, p_rate_at, p_start_at, p_day, no_end, p_close_at,
+    insert into fg.films (title, director, year, minutes, note, poster, poster_rev, rate_at, start_at, end_at, day, open_end, close_at, genre, overview, imdb_id, imdb_rating)
+      values (p_title, trim(coalesce(p_director, '')), p_year, p_minutes, trim(coalesce(p_note, '')), coalesce(p_poster, ''), rev, p_rate_at, p_start_at, till, p_day, no_end, p_close_at,
         left(trim(coalesce(p_genre, '')), 120), left(trim(coalesce(p_overview, '')), 2000), coalesce(p_imdb_id, ''), p_imdb_rating);
   else
     update fg.films set title = p_title, director = trim(coalesce(p_director, '')), year = p_year, minutes = p_minutes,
-      note = trim(coalesce(p_note, '')), poster = coalesce(p_poster, poster), poster_rev = rev, rate_at = p_rate_at, start_at = p_start_at, day = p_day, open_end = no_end, close_at = p_close_at,
+      note = trim(coalesce(p_note, '')), poster = coalesce(p_poster, poster), poster_rev = rev, rate_at = p_rate_at, start_at = p_start_at, end_at = till, day = p_day, open_end = no_end, close_at = p_close_at,
       genre = left(trim(coalesce(p_genre, '')), 120), overview = left(trim(coalesce(p_overview, '')), 2000), imdb_id = coalesce(p_imdb_id, ''), imdb_rating = p_imdb_rating where id = old.id;
   end if;
 end $$;

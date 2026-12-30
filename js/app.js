@@ -14,15 +14,18 @@ let revealAt = null;        // yorumlamanın başlayacağı ya da biteceği an; 
 
 /* ---------- veri yardımcıları ---------- */
 const now = () => Date.now() + (S?.skew || 0);   // sunucu saatine göre; telefonun saati yanlış olabilir
-// startAt–rateAt yorumlama aralığı. Boşsa henüz belli değil. Başlayınca puanlar herkese açılır (open), bitince sıradaki filme geçilir (over).
-// openEnd: bitiş saati yazılmadı; rateAt başlangıçtan bir gün sonrasıdır ve ekranda gösterilmez.
+// startAt–endAt yorumlama aralığı. Boşsa henüz belli değil. Başlayınca puanlar herkese açılır (open).
+// rateAt: yorumlama gününün gece yarısı; film arşive geçer, sıradaki öne gelir (over). openEnd: bitiş saati yazılmadı.
 const over = f => !!f.rateAt && new Date(f.rateAt) <= now();
 const open = f => !!f.rateAt && new Date(f.startAt || f.rateAt) <= now();
 const UNKNOWN = 'Belli değil';
-const dayOf = f => f.startAt || f.rateAt || (f.day ? `${f.day}T12:00` : '');
+const timed = f => !!f.rateAt && !f.day;   // saati belli mi, yoksa yalnızca günü mü yazıldı
+const endOf = f => f.openEnd || f.day ? null : f.endAt || f.rateAt;
+const ended = f => !!endOf(f) && new Date(endOf(f)) <= now();   // yorumlama bitti, gece yarısı bekleniyor olabilir
+const dayOf = f => f.startAt || (f.day ? `${f.day}T12:00` : f.rateAt || '');
 const talkDay = f => dayOf(f) ? weekday(dayOf(f)) : UNKNOWN;
-const hours = f => !f.rateAt ? UNKNOWN : f.openEnd ? clock(f.startAt) : f.startAt ? `${clock(f.startAt)} – ${clock(f.rateAt)}` : `${clock(f.rateAt)} bitiş`;
-const slot = f => !dayOf(f) ? UNKNOWN : f.rateAt ? `${talkDay(f)}, ${hours(f)}` : `${talkDay(f)}, saati belli değil`;
+const hours = f => !timed(f) ? UNKNOWN : f.openEnd ? clock(f.startAt) : f.startAt ? `${clock(f.startAt)} – ${clock(endOf(f))}` : `${clock(f.rateAt)} bitiş`;
+const slot = f => !dayOf(f) ? UNKNOWN : timed(f) ? `${talkDay(f)}, ${hours(f)}` : `${talkDay(f)}, saati belli değil`;
 const name = id => S.members.find(m => m.id === id)?.name || 'Eski üye';
 const active = () => S.members.filter(m => m.active);
 const ratingsOf = f => S.ratings.filter(r => r.filmId === f.id);
@@ -87,13 +90,13 @@ function facts(f) {
 }
 
 function countdown(f) {
-  const m = Math.ceil(Math.max(0, new Date(open(f) ? f.rateAt : f.startAt || f.rateAt) - now()) / 6e4), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24;
+  const m = Math.ceil(Math.max(0, new Date(open(f) ? endOf(f) || f.rateAt : f.startAt || f.rateAt) - now()) / 6e4), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24;
   return d ? `${d} gün${h ? ` ${h} saat` : ''}` : h ? `${h} saat${m % 60 ? ` ${m % 60} dk` : ''}` : `${m} dakika`;
 }
 
 const filmTicket = f => ticket(`<div class="arch">${poster(f, 'hero')}</div>${facts(f)}`,
   `<p><small>Yorumlama günü</small>${talkDay(f)}</p><p><small>${f.openEnd ? 'Saati' : 'Saat aralığı'}</small>${hours(f)}</p>`);
-const soon = f => f.rateAt && !over(f) ? `<p class="hint soon">${open(f) && f.openEnd ? 'Yorumlama başladı.' : `${open(f) ? 'Yorumlama başladı, bitmesine' : 'Yorumlamanın başlamasına'} <b id="count">${countdown(f)}</b> kaldı.`}</p>` : '';
+const soon = f => timed(f) && !over(f) && !ended(f) ? `<p class="hint soon">${open(f) && f.openEnd ? 'Yorumlama başladı.' : `${open(f) ? 'Yorumlama başladı, bitmesine' : 'Yorumlamanın başlamasına'} <b id="count">${countdown(f)}</b> kaldı.`}</p>` : '';
 
 function results(f) {
   const rs = ratingsOf(f).sort((a, b) => b.score - a.score), m = mean(f);
@@ -358,11 +361,11 @@ function viewManage() {
     <div class="acts big3">${btn('film-form', 'Film ekle', 'main')}${btn('star-form', 'Yıldız ver')}${active().some(m => starsOf(m.id)) ? btn('unstar-form', 'Yıldız sil') : ''}${btn('news-form', 'Duyuru yaz')}</div>
     ${previews()}
     <section><div class="sec"><h2>Bu hafta</h2>${cur ? btn('film-form', 'Filmi düzenle', 'quiet', `data-id="${cur.id}"`) : ''}</div>
-      ${cur ? `${ticket(`<div class="arch small">${poster(cur, 'mini')}</div><div><h2>${esc(cur.title)}</h2><p>${talkDay(cur) === UNKNOWN ? 'Yorumlama günü belli değil' : talkDay(cur)}</p>${dayOf(cur) ? `<p>${cur.rateAt ? hours(cur) : 'Saati belli değil'}</p>` : ''}</div>`,
-        stats([open(cur) && cur.openEnd ? ['Yorumlama', 'Sürüyor'] : [open(cur) ? 'Bitmesine' : 'Başlamasına', cur.rateAt ? `<span id="count">${countdown(cur)}</span>` : UNKNOWN], ['Puan veren', `${cur ? (S.rated[cur.id] || []).filter(id => active().some(m => m.id === id)).length : 0} kişi`], ['Beklenen', `${wait.length} kişi`]]))}${cur.closeAt ? `<p class="wait"><small>Puanlama ${new Date(cur.closeAt) > now() ? 'bitişi' : 'kapandı'} (yalnızca başkanlar görür)</small>${when(cur.closeAt)}</p>` : ''}`
+      ${cur ? `${ticket(`<div class="arch small">${poster(cur, 'mini')}</div><div><h2>${esc(cur.title)}</h2><p>${talkDay(cur) === UNKNOWN ? 'Yorumlama günü belli değil' : talkDay(cur)}</p>${dayOf(cur) ? `<p>${timed(cur) ? hours(cur) : 'Saati belli değil'}</p>` : ''}</div>`,
+        stats([ended(cur) ? ['Yorumlama', 'Bitti'] : open(cur) && cur.openEnd ? ['Yorumlama', 'Sürüyor'] : [open(cur) ? 'Bitmesine' : 'Başlamasına', timed(cur) ? `<span id="count">${countdown(cur)}</span>` : UNKNOWN], ['Puan veren', `${cur ? (S.rated[cur.id] || []).filter(id => active().some(m => m.id === id)).length : 0} kişi`], ['Beklenen', `${wait.length} kişi`]]))}${cur.closeAt ? `<p class="wait"><small>Puanlama ${new Date(cur.closeAt) > now() ? 'bitişi' : 'kapandı'} (yalnızca başkanlar görür)</small>${when(cur.closeAt)}</p>` : ''}`
       : '<p>Yayında film yok. Film eklediğinde burada görünür.</p>'}
       ${watch.length ? `<ul class="rows">${watch.map(f => { const n = CHOICES.map(([k]) => votersOf(f, k).length); return row('plans', 'Kimler izleyecek?', `${watch.length > 1 ? `${esc(f.title)}: ` : ''}${n[0]} izleyecek, ${n[1]} izlemeyecek, ${n[2]} izledi`, f.id); }).join('')}</ul>` : ''}</section>
-    <section><h2>Sıradaki filmler</h2>${next.length ? `<p class="sub">Haftanın filminin yorumlaması bitince ilk sıradaki öne geçer.</p><ul class="rows">${next.map(f => row('film-form', esc(f.title), dayOf(f) ? slot(f) : 'Yorumlama günü belli değil', f.id, `<span class="thumb">${poster(f, 'mini')}</span>`)).join('')}</ul>` : '<p class="sub">Sırada başka film yok. Önümüzdeki haftaların filmlerini şimdiden ekleyebilirsin.</p>'}</section>
+    <section><h2>Sıradaki filmler</h2>${next.length ? `<p class="sub">Haftanın filminin yorumlama günü bitince, saat 00:00’da ilk sıradaki öne geçer.</p><ul class="rows">${next.map(f => row('film-form', esc(f.title), dayOf(f) ? slot(f) : 'Yorumlama günü belli değil', f.id, `<span class="thumb">${poster(f, 'mini')}</span>`)).join('')}</ul>` : '<p class="sub">Sırada başka film yok. Önümüzdeki haftaların filmlerini şimdiden ekleyebilirsin.</p>'}</section>
     <section><h2>Geçmiş filmlere puan</h2><ul class="rows"><li><button type="button" role="switch" aria-checked="${!!S.pastOpen}" data-act="past-open"><span class="t"><strong>Puan ve yorum ${S.pastOpen ? 'açık' : 'kapalı'}</strong><small>${S.pastOpen ? 'Puan vermemiş üyeler geçmiş filmlere puan ve yorum ekleyebilir.' : 'Üyeler geçmiş filmlere puan ve yorum ekleyemez.'}</small></span><i class="sw"></i></button></li></ul><p class="sub under">Haftanın filmi ve puanlama bitişi henüz gelmemiş filmler bundan etkilenmez.</p></section>
     <section><div class="sec"><h2>Eski filmler</h2>${btn('old-form', 'Eski film ekle', 'quiet')}</div><p class="sub">Uygulamadan önce izlediğiniz filmleri ve üyelerin verdiği puanları buradan gir. ${S.films.some(f => f.old) ? `Şimdiye kadar ${S.films.filter(f => f.old).length} film eklendi; düzeltmek için arşivden filmi aç.` : ''}</p></section>
     <section><h2>WhatsApp'ta paylaş</h2><p class="sub">Metin hazır açılır, sen grubu seçip gönderirsin.</p><ul class="rows">
@@ -613,7 +616,7 @@ function render() {
   if (moved && lastRoute !== null) spots.set(lastRoute, scrollY);
   if (moved && toTop === '#arsiv' && toTop === location.hash) query = '';
   paint((id && key === 'film' ? viewFilm(id) : routes[key](id)), tab);
-  const next = S.films.flatMap(f => [f.startAt, f.rateAt, f.closeAt]).map(t => t && +new Date(t)).filter(t => t > now());
+  const next = S.films.flatMap(f => [f.startAt, f.endAt, f.rateAt, f.closeAt]).map(t => t && +new Date(t)).filter(t => t > now());
   revealAt = next.length ? Math.min(...next) : null;
   if (moved) { scrollTo(0, toTop === location.hash ? 0 : spots.get(location.hash) || 0); lastRoute = location.hash; toTop = ''; }
 }
@@ -706,8 +709,8 @@ function filmForm(id) {
     ${store.searchFilms ? `${field('search', 'Filmi ara', 'type="search" autocomplete="off" placeholder="Türkçe veya orijinal adı"')}<div id="found" aria-live="polite"></div>` : ''}
     ${field('title', 'Film adı', 'required maxlength="120"', f?.title)}
     ${field('day', 'Yorumlama günü <small>(isteğe bağlı)</small>', `type="date" ${locked ? '' : `min="${date && date < today ? date : today}"`} ${off}`, date)}
-    <div class="two"><div>${field('start', 'Başlangıç saati', `type="time" ${off}`, time(f?.startAt))}</div><div>${field('end', 'Bitiş <small>(isteğe bağlı)</small>', `type="time" ${off}`, time(f?.openEnd ? null : f?.rateAt))}</div></div>
-    <p class="hint left">${locked ? 'Yorumlaması bittiği için bu zamanlar değiştirilemez.' : 'Belli değilse boş bırak, sonra eklersin. Puanlar başlangıç saatinde herkese açılır. Bitiş yazmazsan film ertesi gün aynı saatte arşive geçer.'}</p>
+    <div class="two"><div>${field('start', 'Başlangıç saati', `type="time" ${off}`, time(f?.startAt))}</div><div>${field('end', 'Bitiş <small>(isteğe bağlı)</small>', `type="time" ${off}`, time(f && endOf(f)))}</div></div>
+    <p class="hint left">${locked ? 'Yorumlaması bittiği için bu zamanlar değiştirilemez.' : 'Belli değilse boş bırak, sonra eklersin. Puanlar başlangıç saatinde herkese açılır. Yorumlama günü bitince, saat 00:00’da film arşive geçer ve sıradaki film gelir.'}</p>
     <fieldset class="shut"><legend>Puanlama bitişi <small>(isteğe bağlı)</small></legend><div class="two"><input name="closeDay" type="date" aria-label="Puanlama bitiş günü" value="${shut.slice(0, 10)}"><input name="closeTime" type="time" aria-label="Puanlama bitiş saati" value="${shut.slice(11)}"></div>
     <p class="hint left">Üyelere gösterilmez. Zamanı gelince bu filme puan ve yorum verilemez, verilmiş puanlar kalır.</p></fieldset>
     ${extraFields(f)}

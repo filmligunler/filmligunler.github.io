@@ -72,9 +72,10 @@ const me = () => db.members.find(m => m.id === localStorage.getItem(SESSION) && 
 const user = () => me() || fail('Önce giriş yapmalısın.');
 const mod = () => (user().isMod ? me() : fail('Bunu yalnızca başkan yapabilir.'));
 const fail = msg => { throw Error(msg); };
+const midnight = t => new Date(t).setHours(24, 0, 0, 0);   // o günün gece yarısı
 const revealed = f => !!f.rateAt && new Date(f.rateAt) <= new Date();
 // Sıra kuralları kurulum.sql içindeki film_order ve current_film ile aynı.
-const timeOf = f => f.rateAt ? +new Date(f.rateAt) : f.day ? +new Date(`${f.day}T23:59`) : null;
+const timeOf = f => f.rateAt ? +new Date(f.rateAt) : f.day ? midnight(`${f.day}T12:00`) : null;
 const orderOf = f => timeOf(f) ?? Math.min(Infinity, ...db.films.filter(x => !revealed(x) && x.addedAt > f.addedAt).map(timeOf).filter(t => t != null));
 const queue = () => db.films.filter(f => !revealed(f)).sort((a, b) => (orderOf(a) === orderOf(b) ? 0 : orderOf(a) - orderOf(b)) || (timeOf(a) != null) - (timeOf(b) != null) || a.addedAt.localeCompare(b.addedAt));
 const shared = f => !!f.rateAt && new Date(f.startAt || f.rateAt) <= new Date();   // puanlar herkese açık mı
@@ -171,12 +172,15 @@ export const store = {
     const title = data.title.trim();
     if (!title) fail('Film adını yaz.');
     const old = data.id && film(data.id), done = old && revealed(old);
-    let { startAt = null, rateAt = null, day = null, closeAt = null } = data, openEnd = !!startAt && !rateAt;
-    if (openEnd) rateAt = new Date(+new Date(startAt) + DAY).toISOString();
-    if (!isOld && done) { if (rateAt !== old.rateAt) fail('Yorumlaması bitmiş filmin zamanı değiştirilemez.'); ({ startAt, day, openEnd } = old); }
-    else if (!isOld && rateAt && new Date(rateAt) <= new Date()) fail('Yorumlama bitişi ileri bir saat olmalı.');
-    else if (startAt && !(rateAt > startAt)) fail('Yorumlama bitişi başlangıçtan sonra olmalı.');
-    const f = { title, director: data.director.trim(), year: data.year || null, minutes: data.minutes || null, note: data.note.trim(), genre: data.genre.trim(), overview: data.overview.trim(), imdbId: data.imdbId, imdbRating: data.imdbRating || null, poster: data.poster || '', startAt, rateAt, day, openEnd: !!openEnd, closeAt, addedAt: old ? old.addedAt : new Date().toISOString(), old: isOld || !!(old && old.old) };
+    let { startAt = null, rateAt = null, day = null, closeAt = null } = data, openEnd = !!startAt && !rateAt, endAt = isOld ? null : rateAt;
+    if (!isOld && done) { if (rateAt !== old.rateAt) fail('Yorumlaması bitmiş filmin zamanı değiştirilemez.'); ({ startAt, day, openEnd, endAt } = old); }
+    else if (!isOld) {
+      if (startAt && endAt && !(endAt > startAt)) fail('Yorumlama bitişi başlangıçtan sonra olmalı.');
+      if (startAt) rateAt = new Date(Math.max(midnight(startAt), endAt ? +new Date(endAt) : 0)).toISOString();
+      else if (!rateAt && day) rateAt = new Date(midnight(`${day}T12:00`)).toISOString();
+      if (rateAt && new Date(rateAt) <= new Date()) fail('Yorumlama günü geçmişte kaldı, ileri bir gün seç.');
+    }
+    const f = { title, director: data.director.trim(), year: data.year || null, minutes: data.minutes || null, note: data.note.trim(), genre: data.genre.trim(), overview: data.overview.trim(), imdbId: data.imdbId, imdbRating: data.imdbRating || null, poster: data.poster || '', startAt, rateAt, endAt, day, openEnd: !!openEnd, closeAt, addedAt: old ? old.addedAt : new Date().toISOString(), old: isOld || !!(old && old.old) };
     const before = structuredClone(db.films);
     const fid = old ? old.id : id();
     if (old) Object.assign(old, f); else db.films.push({ id: fid, ...f });
