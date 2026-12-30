@@ -1,3 +1,4 @@
+import { playIntro } from './acilis.js';
 import { CONFIG } from './config.js';
 import { store } from './store.js';
 import { esc, num, avg, day, clock, when, weekday, localInput, icon, poster, shrink, cleanName, warmPosters } from './ui.js';
@@ -486,9 +487,9 @@ manage.addEventListener('pointermove', e => {
 });
 for (const end of ['pointerup', 'pointercancel']) manage.addEventListener(end, e => {
   if (!grab) return;
-  const { top, bottom } = grab; grab = null;
+  const { top, bottom, x, y } = grab; grab = null;
   // Taşımadan hemen sonraki dokunuşu tarayıcı bazen yutar; tıklama gelmezse biz yaparız.
-  if (!dragged) { if (e.type === 'pointerup') tapped = setTimeout(() => manage.click(), 250); return; }
+  if (!dragged) { if (e.type === 'pointerup') tapped = setTimeout(() => { ghost = { x, y, until: performance.now() + 2500 }; manage.click(); }, 250); return; }
   const from = manage.getBoundingClientRect();
   const spot = { side: from.left + from.width / 2 < innerWidth / 2 ? 'left' : 'right', y: bottom > top ? (bottom - from.top) / (bottom - top) : 0 };
   manage.classList.remove('drag'); manage.style.transform = '';
@@ -497,6 +498,13 @@ for (const end of ['pointerup', 'pointercancel']) manage.addEventListener(end, e
   manage.style.transform = `translate(${from.left - to.left}px, ${from.top - to.top}px)`; void manage.offsetWidth;
   manage.classList.add('glide'); manage.style.transform = '';
 });
+// Tıklamayı biz yaptıktan sonra tarayıcınınki geç gelirse, düğme gittiği için alttaki sayfaya düşer: yok sayılır.
+let ghost = null;
+document.addEventListener('click', e => {
+  if (!ghost || !e.isTrusted) return;
+  if (performance.now() < ghost.until && Math.hypot(e.clientX - ghost.x, e.clientY - ghost.y) < 12) { e.preventDefault(); e.stopPropagation(); }
+  ghost = null;
+}, true);
 manage.addEventListener('click', e => { clearTimeout(tapped); if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; } });
 // Sayfayı çizer. Daha önce açılmış görseller yeniden yüklenmez, aynı öğe taşınır; böylece geçişte titremezler.
 const pics = new Map();
@@ -529,8 +537,16 @@ function paint(html, tab) {
   nav.className = i < 0 ? 'none' : i === 2 ? 'mid' : '';
   if (!nav.isConnected) app.after(nav);
 }
+// Perde her üyeye bir kez açılır (yeni üyeye girişte, eskilere ilk açılışta). Telefonda hareket azaltılmışsa hiç oynamaz.
+function intro() {
+  const key = `filmligunler-perde:${S?.me.id}`;
+  if (!S || document.hidden || localStorage.getItem(key) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  localStorage.setItem(key, '1');
+  playIntro({ name: esc(S.me.name), face: avatar(self(), S.me.bg || bgPick || COLORS[0][0]), spot: $('.welcome #big-av .av')?.getBoundingClientRect() });
+}
 function render() {
   if (!S) { revealAt = null; paint(viewAuth()); return; }
+  queueMicrotask(intro);
   if (S.me.isMod) localStorage.setItem(INVITE, S.inviteCode);   // kendi yenilediği kodla yeniden girebilsin
   if (!S.me.bg) { revealAt = null; paint(viewWelcome()); return; }
   const [route, id] = location.hash.slice(1).split('/');
