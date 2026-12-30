@@ -148,8 +148,7 @@ function planSheet(id) {
   const plain = (t, ms) => group(t, ms, `<ul class="rows">${ms.map(m => `<li class="still">${avatar(m)}<span class="t">${esc(m.name)}</span></li>`).join('')}</ul>`);
   // Yalnızca izleyeceklerin bileti vardır, ötekiler düz liste.
   const body = group('İzleyeceğim', going, `<ul class="stubs">${going.map(m => { const [r, n] = h.place(h.seatOf(m.id)); return `<li>${avatar(m)}<span>${esc(m.name)}</span><b><small>${r}. sıra</small>${n}. koltuk</b></li>`; }).join('')}</ul>`)
-    + plain('İzlemeyeceğim', abc(votersOf(f, 'no'))) + plain('İzledim', abc(votersOf(f, 'seen')))
-    + (S.me.isMod ? plain('Henüz işaretlemedi', abc(active().filter(m => !planOf(f, m.id)))) : '');
+    + plain('İzlemeyeceğim', abc(votersOf(f, 'no'))) + plain('İzledim', abc(votersOf(f, 'seen')));
   openSheet('Kimler işaretledi?', `<p class="sub">${esc(f.title)}</p>${body || '<p>Henüz kimse işaretlemedi.</p>'}`);
 }
 // İşaret ekranda hemen değişir, sunucuya arkadan yazılır. Arka arkaya dokunulursa yalnızca son hâli gider.
