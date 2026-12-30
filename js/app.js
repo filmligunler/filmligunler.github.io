@@ -282,7 +282,7 @@ function viewWelcome() {
   bgPick ||= COLORS[0][0];
   return `${head('Hoş geldin!')}<main class="welcome"><form data-form="bg">
     ${colorPicker()}<h2>${esc(S.me.name)}</h2><p>Bu profil senin. Arka plan rengini seç, sonra istediğin zaman değiştirebilirsin.</p>
-    <button class="main">Devam et</button></form>${btn('logout', 'Bu ben değilim', 'quiet')}</main>`;
+    <button class="main">Devam et</button></form>${asNew ? btn('replay-end', 'Gösterimden çık', 'quiet') : btn('logout', 'Bu ben değilim', 'quiet')}</main>`;
 }
 const starSum = list => list.reduce((t, s) => t + (s.delta || 1), 0);   // silinen yıldız -1 yazılır
 const starsOf = id => starSum(S.stars.filter(s => s.memberId === id));
@@ -343,6 +343,9 @@ function viewProfile(id = S.me.id) {
 
 const row = (act, title, sub = '', id = '', lead = '') => `<li><button type="button" data-act="${act}" data-id="${esc(id)}">${lead}<span class="t"><strong>${title}</strong>${sub ? `<small>${sub}</small>` : ''}</span>${icon('ileri')}</button></li>`;
 
+// Geçici: başkanlar yeni animasyonları temsili olarak izler; renk, yıldız ve kayıtlar değişmez.
+const previews = () => `<section><h2>Animasyonları izle</h2><p class="sub">Yalnızca gösterim içindir. Yıldız sayın ve arka plan rengin değişmez.</p><ul class="rows">${row('replay', 'İlk açılış', 'Yeni üyenin ilk girişte göreceği', 'new')}${row('replay', 'Yıldız kazanma', 'Yıldız kazanan üyenin göreceği', 'show')}</ul></section>`;
+
 function viewManage() {
   if (!S.me.isMod) return viewHome();
   const cur = current(), next = queue(), last = past()[0];
@@ -352,6 +355,7 @@ function viewManage() {
   const passive = S.members.filter(m => !m.active).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
   return `${head('Yönet')}<main>
     <div class="acts big3">${btn('film-form', 'Film ekle', 'main')}${btn('star-form', 'Yıldız ver')}${active().some(m => starsOf(m.id)) ? btn('unstar-form', 'Yıldız sil') : ''}${btn('news-form', 'Duyuru yaz')}</div>
+    ${previews()}
     <section><div class="sec"><h2>Bu hafta</h2>${cur ? btn('film-form', 'Filmi düzenle', 'quiet', `data-id="${cur.id}"`) : ''}</div>
       ${cur ? `${ticket(`<div class="arch small">${poster(cur, 'mini')}</div><div><h2>${esc(cur.title)}</h2><p>${talkDay(cur) === UNKNOWN ? 'Yorumlama günü belli değil' : talkDay(cur)}</p>${dayOf(cur) ? `<p>${cur.rateAt ? hours(cur) : 'Saati belli değil'}</p>` : ''}</div>`,
         stats([open(cur) && cur.openEnd ? ['Yorumlama', 'Sürüyor'] : [open(cur) ? 'Bitmesine' : 'Başlamasına', cur.rateAt ? `<span id="count">${countdown(cur)}</span>` : UNKNOWN], ['Puan veren', `${cur ? (S.rated[cur.id] || []).filter(id => active().some(m => m.id === id)).length : 0} kişi`], ['Beklenen', `${wait.length} kişi`]]))}${cur.closeAt ? `<p class="wait"><small>Puanlama ${new Date(cur.closeAt) > now() ? 'bitişi' : 'kapandı'} (yalnızca başkanlar görür)</small>${when(cur.closeAt)}</p>` : ''}`
@@ -542,7 +546,7 @@ function paint(html, tab) {
   if (!nav.isConnected) app.after(nav);
 }
 // Perde her üyeye bir kez açılır (yeni üyeye girişte, eskilere ilk açılışta). Telefonda hareket azaltılmışsa hiç oynamaz.
-let asNew = false;          // deneme sürümünde ilk girişi yeniden oynatırken renk ekranı gösterilir
+let asNew = false;          // gösterim: ilk giriş temsili oynarken renk ekranı çıkar, seçilen renk kaydedilmez
 let opening = true;         // uygulama yeni açıldı ya da yeni giriş yapıldı
 const onFilm = () => ['', '#film'].includes(location.hash) && !$('.welcome');
 function intro() {
@@ -584,9 +588,10 @@ if (store.isDemo) {
   document.body.classList.add('is-demo');
 }
 function replay(kind) {
+  if (kind === 'show') { playStar({ face: avatar(self()), count: 1, reasons: ['Örnek sebep: Film gecesinin sunumu'] }).then(() => toast('Gösterim bitti, yıldız sayın değişmedi.')); return; }
   const many = { star: 1, star3: 3 }[kind];
   if (many) { closeSheet(); playStar({ face: avatar(self()), count: many, reasons: ['Parazit tartışmasını açan yorum', 'Dört haftadır ilk puan veren üye', 'Film gecesinin sunumu'].slice(0, many) }); return; }
-  closeSheet(); asNew = kind === 'new'; bgPick = '';
+  closeSheet(); asNew = kind === 'new'; bgPick = asNew ? S.me.bg : '';
   if (kind === 'open') opening = true; else localStorage.removeItem(`filmligunler-perde3:${S.me.id}`);
   if (location.hash && location.hash !== '#film') location.hash = '#film'; else render();   // hash değişince sayfa kendisi çizilir
 }
@@ -762,6 +767,7 @@ const acts = {
   'renew-code': () => ask('Davet kodu yenilensin mi?', 'Eski davet linkiyle artık giriş yapılamaz. Şimdi girmiş olanlar etkilenmez; gruba yeni linki göndermen gerekir.', 'Kodu yenile', async () => { await store.renewCode(); await done('Davet kodu yenilendi.'); }),
   'replay-form': () => openSheet('Animasyonu oynat', `<p>Hangi üyenin göreceği hâli oynasın?</p><div class="acts">${btn('replay', 'İlk kez giren üye', 'main', 'data-id="new"')}${btn('replay', 'Profili hazır üye', '', 'data-id="old"')}${btn('replay', 'Sonraki açılışlar', '', 'data-id="open"')}${btn('replay', 'Yıldız kazanınca', '', 'data-id="star"')}${btn('replay', 'Üç yıldız birden', '', 'data-id="star3"')}</div>`),
   replay,
+  'replay-end': () => { asNew = false; bgPick = ''; render(); },
   'reset-demo': () => ask('Örnek veriler sıfırlansın mı?', 'Denerken yaptığın bütün değişiklikler silinir.', 'Sıfırla', async () => { await store.resetDemo(); draft = null; localStorage.removeItem(INVITE); location.hash = ''; await done('Örnek veriler yenilendi.'); }),
   'share-film': () => share(texts.film(current())),
   'share-remind': () => share(texts.remind(current())),
@@ -806,7 +812,13 @@ const forms = {
     localStorage.setItem(INVITE, code); askCode = false; await refresh(); renewPush();
   },
   bg: async () => {
-    const first = !S.me.bg || asNew, exit = first && leaveWelcome();
+    if (asNew) {               // gösterim: sunucuya hiçbir şey yazılmaz
+      const exit = leaveWelcome(); await exit.gone;
+      starAt = performance.now() + 2500; asNew = false; bgPick = ''; render();
+      if (onFilm()) exit.land();
+      return toast('Gösterim bitti, rengin değişmedi.');
+    }
+    const first = !S.me.bg, exit = first && leaveWelcome();
     try { await Promise.all([store.setBg(bgPick), exit?.gone]); } catch (e) { exit?.undo?.(); throw e; }
     if (first) starAt = performance.now() + 2500;
     bgPick = ''; asNew = false; closeSheet(); await refresh();
