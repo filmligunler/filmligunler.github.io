@@ -539,10 +539,10 @@ function paint(html, tab) {
 }
 // Perde her üyeye bir kez açılır (yeni üyeye girişte, eskilere ilk açılışta). Telefonda hareket azaltılmışsa hiç oynamaz.
 function intro() {
-  const key = `filmligunler-perde:${S?.me.id}`;
+  const key = `filmligunler-perde2:${S?.me.id}`;
   if (!S || document.hidden || localStorage.getItem(key) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   localStorage.setItem(key, '1');
-  playIntro({ name: esc(S.me.name), face: avatar(self(), S.me.bg || bgPick || COLORS[0][0]), spot: $('.welcome #big-av .av')?.getBoundingClientRect() });
+  playIntro({ name: esc(S.me.name), face: avatar(self(), S.me.bg || bgPick || COLORS[0][0]) });
 }
 function render() {
   if (!S) { revealAt = null; paint(viewAuth()); return; }
