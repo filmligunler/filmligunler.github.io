@@ -144,10 +144,13 @@ function planCard(f) {
 }
 function planSheet(id) {
   const f = S.films.find(f => f.id === id), h = hallOf(f), abc = ms => ms.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  const groups = [['İzleyeceğim', h.at.filter(Boolean), m => { const [r, n] = h.place(h.seatOf(m.id)); return `<small>${r}. sıra</small>${n}. koltuk`; }],
-    ['İzlemeyeceğim', abc(votersOf(f, 'no')), () => 'İzlemiyor'], ['İzledim', abc(votersOf(f, 'seen')), () => 'İzledi'],
-    ...(S.me.isMod ? [['Henüz işaretlemedi', abc(active().filter(m => !planOf(f, m.id))), () => 'Bekleniyor']] : [])].filter(([, ms]) => ms.length);
-  openSheet('Kimler işaretledi?', `<p class="sub">${esc(f.title)}</p>` + (groups.map(([t, ms, stub]) => `<h3>${t} (${ms.length})</h3><ul class="stubs${t === 'İzleyeceğim' ? '' : ' pale'}">${ms.map(m => `<li>${avatar(m)}<span>${esc(m.name)}</span><b>${stub(m)}</b></li>`).join('')}</ul>`).join('') || '<p>Henüz kimse işaretlemedi.</p>'));
+  const going = h.at.filter(Boolean), group = (t, ms, list) => ms.length ? `<h3>${t} (${ms.length})</h3>${list}` : '';
+  const plain = (t, ms) => group(t, ms, `<ul class="rows">${ms.map(m => `<li class="still">${avatar(m)}<span class="t">${esc(m.name)}</span></li>`).join('')}</ul>`);
+  // Yalnızca izleyeceklerin bileti vardır, ötekiler düz liste.
+  const body = group('İzleyeceğim', going, `<ul class="stubs">${going.map(m => { const [r, n] = h.place(h.seatOf(m.id)); return `<li>${avatar(m)}<span>${esc(m.name)}</span><b><small>${r}. sıra</small>${n}. koltuk</b></li>`; }).join('')}</ul>`)
+    + plain('İzlemeyeceğim', abc(votersOf(f, 'no'))) + plain('İzledim', abc(votersOf(f, 'seen')))
+    + (S.me.isMod ? plain('Henüz işaretlemedi', abc(active().filter(m => !planOf(f, m.id)))) : '');
+  openSheet('Kimler işaretledi?', `<p class="sub">${esc(f.title)}</p>${body || '<p>Henüz kimse işaretlemedi.</p>'}`);
 }
 // İşaret ekranda hemen değişir, sunucuya arkadan yazılır. Arka arkaya dokunulursa yalnızca son hâli gider.
 const planWants = new Map();
