@@ -1,4 +1,4 @@
-import { playIntro } from './acilis.js';
+import { enterFilm, leaveWelcome, playIntro } from './acilis.js';
 import { CONFIG } from './config.js';
 import { store } from './store.js';
 import { esc, num, avg, day, clock, when, weekday, localInput, icon, poster, shrink, cleanName, warmPosters } from './ui.js';
@@ -456,7 +456,7 @@ async function start() {
 const tabs = [['film', 'Film'], ['arsiv', 'Arşiv'], ['grup', 'Grup'], ['yildiz', 'Yıldızlar'], ['profil', 'Profil']];
 const nav = document.createElement('nav');
 nav.setAttribute('aria-label', 'Bölümler');
-nav.innerHTML = tabs.map(([k, l]) => `<a href="#${k}">${k === 'grup' ? `<img src="icons/logo.png" width="66" height="66" alt="${l}" decoding="sync">` : `${icon(k)}<span>${l}</span>`}</a>`).join('');
+nav.innerHTML = tabs.map(([k, l]) => `<a href="#${k}">${k === 'grup' ? `<img src="icons/logo.png" width="66" height="66" alt="${l}" decoding="sync">` : `${k === 'profil' ? '<i class="av"></i>' : icon(k)}<span>${l}</span>`}</a>`).join('');
 // Yönet düğmesi: sayfanın üstünde yüzer, parmakla taşınır, bırakınca yakın kenara yapışır. Yeri bu cihazda saklanır.
 // side: hangi kenarda, y: en alttan (0) en üste (1) kadar yüksekliği.
 const manage = document.createElement('a'), SPOT = 'filmligunler-yonet-yeri';
@@ -468,6 +468,7 @@ try { putManage(JSON.parse(localStorage.getItem(SPOT)) || {}); } catch { putMana
 manage.addEventListener('pointerdown', e => {
   dragged = false; clearTimeout(tapped);
   if (!e.isPrimary || e.button) return;
+  manage.getAnimations().forEach(x => x.finish());   // açılış sürerken tutulursa yeri şaşmasın
   manage.classList.remove('glide'); manage.style.transform = '';
   const box = manage.getBoundingClientRect(), y = +manage.style.getPropertyValue('--y');
   // İzin verilen en üst ve en alt yer, CSS'teki aynı hesaptan ölçülür.
@@ -531,6 +532,9 @@ function paint(html, tab) {
   // Yönet düğmesi yalnızca başkanlarda; Yönet sayfasının kendisinde görünmez.
   if (!tab || !S.me.isMod || tab === 'yonet') manage.remove(); else if (!manage.isConnected) app.after(manage);
   if (!tab) return nav.remove();
+  // Profil düğmesinde üyenin kendi çizimi durur; yalnızca değişince yenilenir.
+  const face = avatar(self());
+  if (nav.dataset.face !== face) { nav.dataset.face = face; nav.querySelector('.av').outerHTML = face; }
   for (const a of nav.children) a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   const i = tabs.findIndex(([k]) => k === tab);
   if (i >= 0) nav.style.setProperty('--i', i);
@@ -538,17 +542,34 @@ function paint(html, tab) {
   if (!nav.isConnected) app.after(nav);
 }
 // Perde her üyeye bir kez açılır (yeni üyeye girişte, eskilere ilk açılışta). Telefonda hareket azaltılmışsa hiç oynamaz.
+let asNew = false;          // deneme sürümünde ilk girişi yeniden oynatırken renk ekranı gösterilir
+let opening = true;         // uygulama yeni açıldı ya da yeni giriş yapıldı
+const onFilm = () => ['', '#film'].includes(location.hash) && !$('.welcome');
 function intro() {
-  const key = `filmligunler-perde2:${S?.me.id}`;
-  if (!S || document.hidden || localStorage.getItem(key) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!S) return;
+  const justOpened = opening; opening = false;
+  const key = `filmligunler-perde3:${S?.me.id}`;
+  if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (localStorage.getItem(key)) { if (justOpened && !updated && onFilm()) enterFilm(); return; }
   localStorage.setItem(key, '1');
-  playIntro({ name: esc(S.me.name), face: avatar(self(), S.me.bg || bgPick || COLORS[0][0]) });
+  playIntro({ name: esc(S.me.name), face: avatar(self(), !asNew && S.me.bg || bgPick || COLORS[0][0]) });
+}
+// Yalnızca deneme sürümünde: animasyonu istendiği kadar oynatan düğme.
+if (store.isDemo) {
+  document.body.insertAdjacentHTML('beforeend', btn('replay-form', 'Animasyonu oynat', 'replay'));
+  document.body.classList.add('is-demo');
+}
+function replay(kind) {
+  closeSheet(); asNew = kind === 'new'; bgPick = '';
+  if (kind === 'open') opening = true; else localStorage.removeItem(`filmligunler-perde3:${S.me.id}`);
+  if (location.hash && location.hash !== '#film') location.hash = '#film'; else render();   // hash değişince sayfa kendisi çizilir
 }
 function render() {
-  if (!S) { revealAt = null; paint(viewAuth()); return; }
+  if (!S) { revealAt = null; asNew = false; opening = true; document.body.classList.remove('in'); paint(viewAuth()); return; }
   queueMicrotask(intro);
   if (S.me.isMod) localStorage.setItem(INVITE, S.inviteCode);   // kendi yenilediği kodla yeniden girebilsin
-  if (!S.me.bg) { revealAt = null; paint(viewWelcome()); return; }
+  document.body.classList.add('in');
+  if (!S.me.bg || asNew) { revealAt = null; paint(viewWelcome()); return; }
   const [route, id] = location.hash.slice(1).split('/');
   const key = routes[route] ? route : 'film';
   const tab = !id ? key : key === 'film' ? (S.films.some(f => f.id === id && !over(f)) ? 'film' : 'arsiv') : id === S.me.id ? 'profil' : 'grup';
@@ -713,6 +734,8 @@ const acts = {
   'del-member': id => ask('Üye pasif yapılsın mı?', `${esc(name(id))} grupta görünmez ve giriş yapamaz. Puanları ve yorumları filmlerde kalır. İstediğin zaman Yönet sayfasından yeniden aktif yaparsın.`, 'Pasif yap', async () => { await store.removeMember(id); await done(`${name(id)} pasif yapıldı.`); }),
   'restore-member': async id => { await store.restoreMember(id); await done(`${name(id)} yeniden aktif.`); },
   'renew-code': () => ask('Davet kodu yenilensin mi?', 'Eski davet linkiyle artık giriş yapılamaz. Şimdi girmiş olanlar etkilenmez; gruba yeni linki göndermen gerekir.', 'Kodu yenile', async () => { await store.renewCode(); await done('Davet kodu yenilendi.'); }),
+  'replay-form': () => openSheet('Animasyonu oynat', `<p>Hangi üyenin göreceği hâli oynasın?</p><div class="acts">${btn('replay', 'İlk kez giren üye', 'main', 'data-id="new"')}${btn('replay', 'Profili hazır üye', '', 'data-id="old"')}${btn('replay', 'Sonraki açılışlar', '', 'data-id="open"')}</div>`),
+  replay,
   'reset-demo': () => ask('Örnek veriler sıfırlansın mı?', 'Denerken yaptığın bütün değişiklikler silinir.', 'Sıfırla', async () => { await store.resetDemo(); draft = null; localStorage.removeItem(INVITE); location.hash = ''; await done('Örnek veriler yenilendi.'); }),
   'share-film': () => share(texts.film(current())),
   'share-remind': () => share(texts.remind(current())),
@@ -756,7 +779,13 @@ const forms = {
     catch (e) { if (e.badCode && !askCode) { askCode = true; render(); $('#f-name').value = d.name; } throw e; }
     localStorage.setItem(INVITE, code); askCode = false; await refresh(); renewPush();
   },
-  bg: async () => { const first = !S.me.bg; await store.setBg(bgPick); bgPick = ''; await done(first ? 'Profilin hazır.' : 'Rengin değişti.'); },
+  bg: async () => {
+    const first = !S.me.bg || asNew, exit = first && leaveWelcome();
+    try { await Promise.all([store.setBg(bgPick), exit?.gone]); } catch (e) { exit?.undo?.(); throw e; }
+    bgPick = ''; asNew = false; closeSheet(); await refresh();
+    if (first && onFilm()) exit.land();
+    toast(first ? 'Profilin hazır.' : 'Rengin değişti.');
+  },
   rename: async d => { await store.rename(cleanName(d.name)); await done('Adın değişti.'); },
   add: async d => { await store.addMember(cleanName(d.name)); await done('Üye eklendi.'); },
   rating: async (d, el) => {
