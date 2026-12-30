@@ -545,7 +545,7 @@ function paint(html, tab) {
   nav.className = i < 0 ? 'none' : i === 2 ? 'mid' : '';
   if (!nav.isConnected) app.after(nav);
 }
-// Perde her üyeye bir kez açılır (yeni üyeye girişte, eskilere ilk açılışta). Telefonda hareket azaltılmışsa hiç oynamaz.
+// Gişe her üyeye bir kez açılır (yeni üyeye girişte, eskilere ilk açılışta). Telefonda hareket azaltılmışsa hiç oynamaz.
 let asNew = false;          // gösterim: ilk giriş temsili oynarken renk ekranı çıkar, seçilen renk kaydedilmez
 let opening = true;         // uygulama yeni açıldı ya da yeni giriş yapıldı
 const onFilm = () => ['', '#film'].includes(location.hash) && !$('.welcome');
@@ -557,7 +557,9 @@ function intro() {
   if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   if (localStorage.getItem(key)) { if (justOpened && !updated && onFilm()) enterFilm(); return; }
   localStorage.setItem(key, '1');
-  playIntro({ name: esc(S.me.name), face: avatar(self(), !asNew && S.me.bg || bgPick || COLORS[0][0]) });
+  // Gişede İlayda durur; çizimi veritabanından gelir, bulunamazsa çizimi olan başka bir başkan.
+  const mods = S.members.filter(m => m.isMod && m.active && m.img), seller = mods.find(m => m.name.startsWith('ilayda ')) || mods[0];
+  playIntro({ seller: esc(seller?.img || ''), name: esc(S.me.name), face: avatar(self(), !asNew && S.me.bg || bgPick || COLORS[0][0]) });
 }
 // Yeni kazanılan yıldızlar bir kez kutlanır; en son hangisinin görüldüğü sunucuda durur. Yıldız varken animasyon bitene kadar ekrana dokunulamaz.
 let fameTimer, starAt = 0, unguard = null;

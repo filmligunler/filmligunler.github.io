@@ -1,10 +1,10 @@
 import { icon } from './ui.js';
 
-// İlk giriş: ışıklar kararır, sahne ışığı kırmızı perdeyi ve adına kesilen bileti aydınlatır; dokununca koçan kopar, perde açılırken ışıklar söner,
-// arkasından üyenin çizimi ve sıradaki ekran parça parça gelir.
-// Perdenin zamanlaması css/app.css içinde (.intro), sayfanın gelişi burada.
+// İlk giriş: film gişesinin ışıkları yanar, kepenk kalkar, gişedeki başkan üyeyi karşılar, adına kesilen bilet gişenin
+// arkasından yükselir. Dokununca koçan kopar, tabeladaki logoya hızla yaklaşılır; arkasından üyenin çizimi ve sıradaki ekran parça parça gelir.
+// Gişenin zamanlaması css/app.css içinde (.intro), sayfanın gelişi burada.
 const corn = '<svg viewBox="0 0 40 40"><g fill="#fff0c2" stroke="#d9963c" stroke-width="1.6"><circle cx="13" cy="16" r="8.5"/><circle cx="26" cy="13" r="8.5"/><circle cx="28" cy="25" r="8"/><circle cx="16" cy="27" r="8"/></g><circle cx="20.5" cy="20" r="7.5" fill="#fff0c2"/><path d="M15 20q4-4 8 0" fill="none" stroke="#d9963c" stroke-width="1.6" stroke-linecap="round"/></svg>';
-const COUNT = 22, ARRIVE = 1700, END = 3500, DIM = 700;   // dokunuştan sonra, ms
+const COUNT = 22, ARRIVE = 1950, END = 3750, DIM = 700;   // dokunuştan sonra, ms
 
 const still = () => document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const spring = 'cubic-bezier(.3,1.6,.5,1)', up = { opacity: 0, translate: '0 28px' }, pop = { opacity: 0, scale: '.3' };
@@ -68,15 +68,29 @@ function arrive(app, welcome) {
   for (const b of app.querySelectorAll('.welcome .main,.welcome>button')) { put(b, up, t); t += 110; }
 }
 
-// Işığın üç durağı ölçülür: logonun biraz altı, logo, bilet. --d daireyi, --a demetleri oraya döndürür, --l demetin boyunu dairenin ortasında bitirir.
-function aim(el) {
-  const q = s => el.querySelector(s), top = q('.entry').getBoundingClientRect().top, badge = q('.badge'), pass = q('.ticket');
-  const logo = top + badge.offsetTop + badge.offsetHeight / 2, stub = top + pass.offsetTop + pass.offsetHeight / 2;
-  const w = el.clientWidth, h = el.clientHeight, set = (k, v) => el.style.setProperty(k, v);
-  const stops = [logo + 120, logo, stub], reach = stops.map(y => Math.hypot(w / 2 - 25, y + 30));
-  stops.forEach((y, i) => { set(`--d${i}`, `${y - h / 2}px`); set(`--a${i}`, `${(Math.atan2(w / 2 - 25, y + 30) * 180 / Math.PI).toFixed(2)}deg`); set(`--l${i}`, (reach[i] / reach[2]).toFixed(4)); });
-  set('--w', `${w + 80}px`); set('--reach', `${reach[2]}px`);
+// Gişe 360x720 birimlik bir çizimdir, ekrana sığacak kadar büyür. Tabelanın ekrandaki yeri, yaklaşma oraya olsun diye ölçülür.
+// Bilet yükselirken gişe BACK_OFF kadar küçülür (css: in-wide), ayağı yerinde kalır; tabelanın yeri o hâline göre ölçülür.
+const BOOTH = { w: 360, h: 720, sign: 539, foot: 660 }, BACK_OFF = .9;
+function fit(el) {
+  const w = el.clientWidth, h = el.clientHeight, k = Math.min(w / BOOTH.w, h / BOOTH.h, 1.25), y = h / 2 + (BOOTH.foot - BOOTH.h / 2 - (BOOTH.foot - BOOTH.sign) * BACK_OFF) * k;
+  el.style.setProperty('--k', k.toFixed(4)); el.style.setProperty('--cy', `${y}px`);
+  el.style.setProperty('--z', (Math.hypot(w / 2, Math.max(y, h - y)) / (44 * k * BACK_OFF)).toFixed(2));   // logonun pembesi ekranı doldurana kadar
 }
+// Tabelanın çevresindeki ve tentenin üstündeki ampuller: iki küme sırayla yanıp söner.
+const bulbs = odd => Array.from({ length: 11 }, (_, i) => { const a = (i * 2 + odd) / 22 * 2 * Math.PI; return `<circle cx="${(180 + Math.sin(a) * 69).toFixed(1)}" cy="${(539 - Math.cos(a) * 69).toFixed(1)}" r="3.8"/>`; }).join('')
+  + Array.from({ length: 7 }, (_, i) => `<circle cx="${42 + (i * 2 + odd) * 21.2}" cy="157" r="4"/>`).join('');
+const svg = (cls, body) => `<svg class="${cls}" viewBox="0 0 360 720" aria-hidden="true">${body}</svg>`;
+const stripes = Array.from({ length: 9 }, (_, i) => `<path d="M${(22 + i * 316 / 9).toFixed(2)} 168h35.11v48a17.55 16 0 0 1-35.11 0z" fill="${i % 2 ? '#fff6ea' : '#cf3a48'}"/>`).join('');
+const roll = (x, y) => `<g transform="translate(${x} ${y})"><circle r="17" fill="#fde1e3" stroke="#cf3a48" stroke-width="2.5"/><circle r="5.5" fill="#a63c48"/><circle r="11" fill="none" stroke="#e3a9b2" stroke-width="1.5"/></g>`;
+const BACK = svg('hut', `<path d="M36 200h288v450H36z" fill="#b72f3d"/><path d="M36 200h20v450H36zM304 200h20v450h-20z" fill="#fff0dc"/><path d="M43 200v450M49 200v450M311 200v450M317 200v450" stroke="#e8c9a8" stroke-width="2"/>
+  <path d="M64 206h232v226H64z" fill="#ffdfae"/><path d="M64 206h232v90H64z" fill="#ffeccb"/>
+  <path d="M206 372h90v7h-90z" fill="#c98f5a"/>${roll(236, 354)}${roll(274, 354)}`);
+const FRONT = svg('front', `<path d="M64 206h232v226H64z" fill="none" stroke="#fff6ea" stroke-width="8"/><path d="M64 206h232v226H64z" fill="none" stroke="#e8c9a8" stroke-width="1.5"/>
+  <path d="M66 456h228v164H66z" fill="#cf3a48"/><path d="M78 470h204v138H78z" fill="none" stroke="#f0a7ae" stroke-width="2"/>
+  <path d="M28 650h304v14H28z" fill="#5c1622"/><path d="M36 628h288v22H36z" fill="#8f1d2b"/>
+  <path d="M44 448h272v9H44z" fill="#6b1522" opacity=".45"/><rect x="40" y="430" width="280" height="20" rx="7" fill="#fff6ea"/><path d="M46 446h268" stroke="#e8c9a8" stroke-width="3"/><circle cx="180" cy="542" r="77" fill="#6b1522" opacity=".5"/><circle cx="180" cy="539" r="76" fill="#8f1d2b"/><circle cx="180" cy="539" r="62" fill="#fff6ea"/>`);
+const TOP = svg('top', `${stripes}<path d="M22 170h316v9H22z" fill="#64273340"/><rect x="22" y="144" width="316" height="26" rx="7" fill="#8f1d2b"/><path d="M27 146h306M27 168h306" stroke="#fff0dc" stroke-width="4" stroke-linecap="round"/>`);
+const LIGHTS = svg('lights', `<g>${bulbs(0)}</g><g>${bulbs(1)}</g>`);
 
 // Örtü açıkken dokunuş ve tuşlar alttaki sayfaya geçmez; dokununca open çalışır.
 function hold(el, open) {
@@ -100,17 +114,16 @@ const burst = (piece, n = COUNT) => Array.from({ length: n }, (_, i) => {
   return `<i style="--dx:${Math.round(side * 215 + (side < 0 ? -25 : 25))}px;--up:${-high}px;--r:${(side < 0 ? -1 : 1) * (200 + i * 97 % 260)}deg;--d:${i * 37 % 110}ms"><b style="scale:${(.7 + i * 13 % 7 / 12).toFixed(2)}">${piece(i)}</b></i>`;
 }).join('');
 
-// name ve face hazır HTML'dir.
-export function playIntro({ name, face }) {
+// name ve face hazır HTML'dir; seller gişedeki kişinin çiziminin adresi (yoksa mısır kutusu durur).
+export function playIntro({ name, face, seller }) {
   const page = document.documentElement, app = document.querySelector('#app'), el = document.createElement('div');
   el.className = 'intro'; el.tabIndex = 0;
   el.setAttribute('role', 'button'); el.setAttribute('aria-label', 'Hoş geldin. Devam etmek için dokun');
-  el.innerHTML = `<div class="stage"><div class="pops">${burst(() => corn)}</div><div class="face">${face}</div></div>
-    <div class="drape l"><div class="dim"></div></div><div class="drape r"><div class="dim"></div></div><div class="valance"></div>
-    <div class="beam a"></div><div class="beam b"></div><div class="black"></div>
-    <div class="entry"><div class="badge"><img src="icons/logo.png" alt=""></div>
-      <div class="ticket"><div class="part"><small>1 kişilik üyelik</small><b>Hoş geldin</b><span>${name}</span></div><div class="stub"><i></i></div></div>
-      <p class="hint">Devam etmek için dokun</p></div>`;
+  el.innerHTML = `<div class="street"><div class="booth"><div class="ticket"><div class="part"><small>1 kişilik üyelik</small><b>Hoş geldin</b><span>${name}</span></div><div class="stub"><i></i></div></div>
+      ${BACK}<div class="win"><img class="${seller ? 'seller' : 'seller corn'}" src="${seller || 'icons/misir.png'}" alt=""><div class="glass"></div><div class="blind"></div></div>
+      ${FRONT}${TOP}${LIGHTS}<img class="sign" src="icons/logo.png" alt=""><div class="bubble"><b>Hoş geldin!</b><span>Biletin hazır.</span></div>
+      <p class="hint">Devam etmek için dokun</p></div></div>
+    <div class="black"></div><div class="cover"></div><div class="stage"><div class="pops">${burst(() => corn)}</div><div class="face">${face}</div></div>`;
   page.classList.add('opening');
   return new Promise(done => {
     let ready = false, going = false;
@@ -121,17 +134,18 @@ export function playIntro({ name, face }) {
       if (spot) scrollTo(0, 0);
       const box = (spot || tab)?.getBoundingClientRect();
       if (box) { el.style.setProperty('--fit', box.width / 210); el.style.setProperty(spot ? '--x' : '--tx', `${box.left + box.width / 2}px`); el.style.setProperty(spot ? '--y' : '--ty', `${box.top + box.height / 2}px`); }
+      el.querySelector('.bubble').innerHTML = '<b>İyi seyirler!</b>';
       el.classList.add('open'); el.classList.toggle('fly', !spot);
       setTimeout(() => { page.classList.replace('opening', 'landing'); arrive(app, !!spot); }, ARRIVE);
       setTimeout(() => { page.classList.remove('opening', 'landing'); release(); el.remove(); done(); }, END);
     };
     const release = hold(el, open);
-    const wait = new Promise(r => setTimeout(r, DIM));   // önce karanlık perde
+    const wait = new Promise(r => setTimeout(r, DIM));   // önce karanlık sokak
     document.body.append(el); el.focus({ preventScroll: true });
-    // Görseller hazır olunca başlar; bağlantı yavaşsa en çok 1,5 saniye bekler. Bilet inince dokunuş beklenir.
+    // Görseller hazır olunca başlar; bağlantı yavaşsa en çok 1,5 saniye bekler. Bilet yükselince dokunuş beklenir.
     Promise.race([Promise.all([...el.querySelectorAll('img')].map(i => i.decode().catch(() => {}))), new Promise(r => setTimeout(r, 1500))]).then(() => wait).then(() => {
-      aim(el); el.classList.add('go');
-      setTimeout(() => { ready = true; el.classList.add('ready'); }, 3100);
+      fit(el); el.classList.add('go');
+      setTimeout(() => { ready = true; el.classList.add('ready'); }, 3600);
     });
   });
 }
