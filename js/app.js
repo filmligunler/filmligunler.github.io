@@ -189,7 +189,10 @@ function ratingForm(f) {
   if (late ? old : f.id !== S.current) return '';
   // Puanlama kapandıysa ya da "İzleyeceğim" işaretli değilse form görünmez; verilmiş puan sahibine görünmeye devam eder.
   if (f.canRate === false || !over(f) && planOf(f) !== 'yes') return old ? `<section><h2>Puanın</h2><ul class="rows votes">${voter(f, old)}</ul></section>` : '';
-  const d = draft?.filmId === f.id ? draft : { score: old?.score ?? null, comment: old?.comment ?? '' };
+  if (old) return `<section class="rated">${ticket(`<div class="dial">${ring(old.score)}<div><b>${num(old.score)}</b><small>puanın</small></div></div><div><h3>${esc(f.title)}</h3><b class="stamp">Damgalandı</b></div>`,
+    `<p>${old.comment ? esc(old.comment) : 'Yorum yazmadın.'}</p>`)}${btn('unrate', 'Puanı geri al', 'quiet', `data-id="${esc(f.id)}"`)}
+    <p class="hint">Yorumlama başlayana kadar puanını ve yorumunu yalnızca sen görürsün. Değiştirmek için geri alıp yeniden damgala.</p></section>`;
+  const d = draft?.filmId === f.id ? draft : { score: null, comment: '' };
   const mid = (CONFIG.scoreMin + CONFIG.scoreMax) / 2;
   const start = CONFIG.scoreMin + Math.round((mid - CONFIG.scoreMin) / CONFIG.scoreStep) * CONFIG.scoreStep;
   return `<form class="rate" data-form="rating" data-film="${f.id}">
@@ -198,8 +201,8 @@ function ratingForm(f) {
     ${btn('nudge', '+', 'round', `data-id="1" aria-label="Puanı ${num(CONFIG.scoreStep)} artır"`)}</div>
     <p class="hint" id="how">${d.score == null ? 'Halkayı parmağınla çevir, düğmelerle ince ayar yap.' : ''}</p>
     <textarea id="comment" name="comment" rows="2" maxlength="1000" aria-label="Yorumun, isteğe bağlı" placeholder="Birkaç kelime yaz…">${esc(d.comment)}</textarea>
-    <button class="main">${old ? 'Değişikliği kaydet' : 'Bileti damgala'}</button>
-    <p class="hint">${late ? 'Puanlar açıldı. Kaydettikten sonra puanını değiştiremezsin.' : `${old ? 'Puanın kayıtlı. ' : ''}Yorumlama başlayana kadar puanını ve yorumunu yalnızca sen görürsün.`}</p>
+    <button class="main">Bileti damgala</button>
+    <p class="hint">${late ? 'Puanlar açıldı. Kaydettikten sonra puanını değiştiremezsin.' : 'Yorumlama başlayana kadar puanını ve yorumunu yalnızca sen görürsün.'}</p>
   </form>`;
 }
 
@@ -297,6 +300,7 @@ const stats = list => `<dl class="stats">${list.map(([k, v]) => `<div><dt>${k}</
 function viewGroup() {
   const [last, ...older] = [...S.news].sort((a, b) => b.at.localeCompare(a.at));
   const people = active().sort((a, b) => (b.id === S.me.id) - (a.id === S.me.id) || a.name.localeCompare(b.name, 'tr'));
+  const rules = (S.rules || '').split('\n').map(r => r.replace(/^\s*(\d+[.)]|[-•*])\s+/, '').trim()).filter(Boolean);   // elle yazılmış numara ve çizgiler atılır
   const seen = past(), means = seen.map(mean).filter(m => m != null);
   const del = n => S.me.isMod ? btn('del-news', 'Sil', 'quiet', `data-id="${n.id}"`) : '';
   return `${head('Grup')}<main>
@@ -305,6 +309,8 @@ function viewGroup() {
     <section><div class="sec"><h2>Duyurular</h2>${S.me.isMod ? btn('news-form', 'Duyuru yaz', 'quiet') : ''}</div>
       ${last ? `<div class="news"><p>${esc(last.text)}</p><div class="sec"><small>${day(last.at)}</small>${del(last)}</div></div>` : '<p>Henüz duyuru yok.</p>'}
       ${older.length ? `<details class="plain"><summary>Önceki duyurular (${older.length})</summary><ul class="log">${older.map(n => `<li><div><p>${esc(n.text)}</p><small>${day(n.at)}</small></div>${del(n)}</li>`).join('')}</ul></details>` : ''}</section>
+    <section><div class="sec"><h2>Grup kuralları</h2>${S.me.isMod ? btn('rules-form', rules.length ? 'Düzenle' : 'Kural ekle', 'quiet') : ''}</div>
+      ${rules.length ? `<ol class="rules">${rules.map(r => `<li>${esc(r)}</li>`).join('')}</ol>` : '<p>Henüz kural eklenmedi.</p>'}</section>
     <section><h2>Üyeler</h2>
       <ul class="rows">${people.map(m => `<li><a href="#profil/${esc(m.id)}">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong>${m.id === S.me.id || m.isMod ? `<small>${[m.id === S.me.id && 'sen', m.isMod && 'başkan'].filter(Boolean).join(', ').replace(/^./, c => c.toLocaleUpperCase('tr'))}</small>` : ''}</span>${icon('ileri')}</a></li>`).join('')}</ul></section>
     ${installCard()}
@@ -358,7 +364,7 @@ function viewManage() {
   const watch = [...new Set([cur, open(cur || {}) && coming()])].filter(Boolean);
   const passive = S.members.filter(m => !m.active).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
   return `${head('Yönet')}<main>
-    <div class="acts big3">${btn('film-form', 'Film ekle', 'main')}${btn('star-form', 'Yıldız ver')}${active().some(m => starsOf(m.id)) ? btn('unstar-form', 'Yıldız sil') : ''}${btn('news-form', 'Duyuru yaz')}</div>
+    <div class="acts big3">${btn('film-form', 'Film ekle', 'main')}${btn('star-form', 'Yıldız ver')}${active().some(m => starsOf(m.id)) ? btn('unstar-form', 'Yıldız sil') : ''}${btn('news-form', 'Duyuru yaz')}${btn('push-form', 'Bildirim gönder')}</div>
     ${previews()}
     <section><div class="sec"><h2>Bu hafta</h2>${cur ? btn('film-form', 'Filmi düzenle', 'quiet', `data-id="${cur.id}"`) : ''}</div>
       ${cur ? `${ticket(`<div class="arch small">${poster(cur, 'mini')}</div><div><h2>${esc(cur.title)}</h2><p>${talkDay(cur) === UNKNOWN ? 'Yorumlama günü belli değil' : talkDay(cur)}</p>${dayOf(cur) ? `<p>${timed(cur) ? hours(cur) : 'Saati belli değil'}</p>` : ''}</div>`,
@@ -754,6 +760,12 @@ const acts = {
   },
   logout: async () => { await store.logout(); spots.clear(); sort = 'new'; query = ''; draft = null; bgPick = ''; location.hash = ''; await refresh(); },
   nudge: dir => { const s = $('#score'); dir > 0 ? s.stepUp() : s.stepDown(); pickScore(); keepDraft(); },
+  unrate: async id => {
+    const old = mine(S.films.find(f => f.id === id));
+    await store.deleteRating(id);
+    if (old) draft = { filmId: id, score: old.score, comment: old.comment };   // puan ve yorum formda hazır durur
+    await refresh(); $('.rate')?.scrollIntoView({ block: 'center' }); toast('Puanın geri alındı.');
+  },
   push: togglePush,
   'push-later': () => { localStorage.setItem(PUSH_LATER, '1'); render(); },
   install: async () => { const e = installEvent; installEvent = null; await e?.prompt(); render(); },
@@ -771,6 +783,8 @@ const acts = {
   'past-open': async () => { const on = !S.pastOpen; await store.setPastOpen(on); await done(on ? 'Geçmiş filmler puanlamaya açıldı.' : 'Geçmiş filmler puanlamaya kapandı.'); },
   comment: key => { const [film, id] = key.split('/'); commentSheet(S.films.find(f => f.id === film), id); },
   'news-form': () => openSheet('Duyuru yaz', `<form data-form="news"><label for="f-text">Duyuru</label><textarea id="f-text" name="text" rows="4" required maxlength="1000"></textarea><button class="main">Yayınla</button></form>`),
+  'rules-form': () => openSheet('Grup kuralları', `<form data-form="rules"><label for="f-text">Her satıra bir kural yaz</label><textarea id="f-text" name="text" rows="8" maxlength="3000">${esc(S.rules || '')}</textarea><button class="main">Kaydet</button></form>`),
+  'push-form': () => openSheet('Bildirim gönder', `<form data-form="push"><label for="f-memberId">Kime?</label><select id="f-memberId" name="memberId"><option value="">Herkese</option>${active().map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select><label for="f-text">Mesaj</label><textarea id="f-text" name="text" rows="3" required maxlength="180"></textarea><p class="hint left">Bildirimi açık olanların telefonuna bir dakika içinde gider, uygulamada görünmez. Uygulamada da kalsın istersen duyuru yaz, onun bildirimi kendiliğinden gider.</p><button class="main">Gönder</button></form>`),
   'del-news': id => ask('Duyuru silinsin mi?', 'Duyuru herkesin ekranından kalkar.', 'Duyuruyu sil', async () => { await store.deleteNews(id); await done('Duyuru silindi.'); }),
   'name-form': () => openSheet('Adını değiştir', `<form data-form="rename">${nameField(S.me.name)}<p class="hint">Harfler küçük yazılır. Yeni adın giriş bilgin de olur, bir dahaki girişte onu yazarsın.</p><button class="main">Kaydet</button></form>`),
   'bg-form': () => { bgPick = S.me.bg; openSheet('Arka plan rengi', `<form data-form="bg">${colorPicker()}<button class="main">Kaydet</button></form>`); },
@@ -845,10 +859,11 @@ const forms = {
   rating: async (d, el) => {
     if (!$('#score').dataset.set) throw Error('Önce puanını seç.');
     await planJob;
-    const before = seenCount(), again = S.ratings.some(r => r.memberId === S.me.id && r.filmId === el.dataset.film);
+    const before = Math.max(seenCount(), S.me.filmTop || 0);   // puanını geri alıp yeniden verince kutlama tekrarlanmaz
     await store.saveRating(el.dataset.film, +d.score, d.comment); draft = null;
     closeSheet(); await refresh();
-    const stop = again ? 0 : stopBetween(before, seenCount());   // puanını düzeltince yeniden oynamaz
+    const stop = stopBetween(before, seenCount()), card = $('.rated');
+    if (card) { card.classList.add('fresh'); card.scrollIntoView({ block: 'center' }); }
     if (stop) reel(stop, el.dataset.film).then(() => toast('Puanın kaydedildi.')); else toast('Puanın kaydedildi.');
   },
   film: async (d, el) => {
@@ -881,6 +896,12 @@ const forms = {
     offerShare(`${esc(name(d.memberId))} ${won}`, `⭐ *${name(d.memberId)}* ${won}!${d.reason.trim() ? `\n${d.reason.trim()}` : ''}`);
   },
   unstar: async d => { await store.removeStar(d.memberId, d.reason); await done(`${name(d.memberId)}: bir yıldız silindi.`); },
+  rules: async d => { await store.setRules(d.text); await done('Grup kuralları kaydedildi.'); },
+  push: async d => {
+    const n = await store.sendPush(d.memberId, d.text);
+    if (!n) throw Error(d.memberId ? 'Bu üyenin bildirimleri kapalı, gönderilmedi.' : 'Bildirimi açık üye yok, gönderilmedi.');
+    closeSheet(); toast(store.isDemo ? 'Deneme sürümünde bildirim gerçekten gitmez.' : `Bildirim ${n} kişiye gidiyor.`);
+  },
   news: async d => { await store.addNews(d.text); await refresh(); offerShare('Duyuru yayınlandı', `📣 ${d.text}`); },
 };
 

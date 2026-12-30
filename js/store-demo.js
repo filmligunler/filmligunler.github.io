@@ -90,6 +90,7 @@ function freeName(name, self) {
   if (db.members.some(m => m.active && m !== self && same(m.name, name))) fail('Bu isim kullanılıyor, başka bir isim yaz.');
   return name;
 }
+const topOf = u => Math.max(u.filmTop || 0, db.ratings.filter(r => r.memberId === u.id).length);   // kutlama tekrarlanmasın diye en yüksek sayı
 const film = fid => db.films.find(f => f.id === fid) || fail('Film bulunamadı.');
 const member = mid => db.members.find(m => m.id === mid) || fail('Üye bulunamadı.');
 
@@ -119,7 +120,7 @@ export const store = {
     const rated = {};
     for (const r of db.ratings) (rated[r.filmId] ||= []).push(r.memberId);
     return structuredClone({
-      me: { id: u.id, name: u.name, isMod: u.isMod, bg: u.bg, starSeen: u.starSeen },
+      me: { id: u.id, name: u.name, isMod: u.isMod, bg: u.bg, starSeen: u.starSeen, filmTop: topOf(u) }, rules: db.rules || '',
       inviteCode: u.isMod ? db.inviteCode : null,
       members: db.members.map(({ art, ...m }) => ({ ...m, img: artUrl(art) })),
       pastOpen: u.isMod ? db.pastOpen !== false : null,
@@ -140,7 +141,15 @@ export const store = {
     comment = comment.trim().slice(0, 1000);
     if (old) Object.assign(old, { score, comment });
     else db.ratings.push({ filmId, memberId: u.id, score, comment });
+    u.filmTop = topOf(u);
     save();
+  },
+  async deleteRating(filmId) {
+    const u = user(), f = film(filmId);
+    if (shared(f)) fail('Puanlar açıldı, puanın artık geri alınamaz.');
+    if (!canRate(f, currentFilm())) fail('Bu filmin puanlaması kapandı.');
+    u.filmTop = topOf(u);
+    db.ratings = db.ratings.filter(r => r.filmId !== filmId || r.memberId !== u.id); save();
   },
 
   async setPlan(filmId, choice, seat) {
@@ -224,6 +233,8 @@ export const store = {
     if (!text.trim()) fail('Duyuru metnini yaz.');
     db.news.push({ id: id(), text: text.trim(), at: new Date().toISOString() }); save();
   },
+  async setRules(text) { mod(); db.rules = text.trim(); save(); },
+  async sendPush(mid, text) { mod(); if (!text.trim()) fail('Bildirim metnini yaz.'); return mid ? 1 : db.members.filter(m => m.active).length; },
   async deleteNews(nid) { mod(); db.news = db.news.filter(n => n.id !== nid); save(); },
 
   async removeMember(mid) {

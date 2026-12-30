@@ -77,6 +77,18 @@ create table if not exists fg.ratings (
   comment text not null default '' check (char_length(comment) <= 1000),
   primary key (film_id, member_id)
 );
+-- film_top: üyenin puan verdiği en yüksek film sayısı. Puanını geri alıp yeniden verince film sayısı kutlaması tekrarlanmaz.
+alter table fg.members add column if not exists film_top int not null default 0;
+update fg.members m set film_top = x.n from (select member_id, count(*) as n from fg.ratings group by member_id) x where x.member_id = m.id and x.n > m.film_top;
+create or replace function fg.top_up() returns trigger language plpgsql volatile set search_path = '' as $$
+begin
+  update fg.members set film_top = greatest(film_top, (select count(*) from fg.ratings where member_id = new.member_id)) where id = new.member_id;
+  return null;
+end $$;
+drop trigger if exists top_up on fg.ratings;
+create trigger top_up after insert on fg.ratings for each row execute function fg.top_up();
+-- rules: grup kuralları, her satır bir kural.
+alter table fg.settings add column if not exists rules text not null default '' check (char_length(rules) <= 3000);
 -- Haftanın filmi anketi, herkes görür. yes: izleyeceğim (puan ve yorum açılır), no: izlemeyeceğim, seen: izledim (semboliktir, hiçbir şeyi değiştirmez).
 create table if not exists fg.plans (
   film_id uuid not null references fg.films on delete cascade,
@@ -244,7 +256,8 @@ begin
   begin u := fg.me(p_token); exception when raise_exception then return null; end;
   return jsonb_build_object(
     'now', now(), 'current', cur,
-    'me', jsonb_build_object('id', u.id, 'name', u.name, 'isMod', u.is_mod, 'bg', u.bg, 'starSeen', u.star_seen),
+    'me', jsonb_build_object('id', u.id, 'name', u.name, 'isMod', u.is_mod, 'bg', u.bg, 'starSeen', u.star_seen, 'filmTop', u.film_top),
+    'rules', (select rules from fg.settings),
     'inviteCode', case when u.is_mod then (select invite_code from fg.settings) end,
     'pastOpen', case when u.is_mod then (select past_open from fg.settings) end,
     'members', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'isMod', is_mod, 'active', active, 'bg', bg, 'artRev', case when art = '' then '' else left(fg.hash(art), 12) end) order by joined_at, id), '[]') from fg.members),
@@ -320,6 +333,17 @@ begin
     insert into fg.ratings values (f.id, u.id, p_score, left(trim(coalesce(p_comment, '')), 1000))
       on conflict (film_id, member_id) do update set score = excluded.score, comment = excluded.comment;
   end if;
+end $$;
+-- Puanı geri alma: yalnızca puanlar açılana kadar. Açıldıktan sonra verilmiş puan sabittir.
+create or replace function public.fg_delete_rating(p_token text, p_film uuid) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare u fg.members := fg.me(p_token); f fg.films;
+begin
+  select * into f from fg.films where id = p_film;
+  if f.id is null then raise exception 'Film bulunamadı.'; end if;
+  if coalesce(f.start_at, f.rate_at) <= now() then raise exception 'Puanlar açıldı, puanın artık geri alınamaz.'; end if;
+  if not fg.can_rate(f, fg.current_film()) then raise exception 'Bu filmin puanlaması kapandı.'; end if;
+  delete from fg.ratings where film_id = f.id and member_id = u.id;
 end $$;
 
 -- p_choice null: işaret kaldırılır. p_seat null: oturduğu yerde kalır, yeni geldiyse ilk boş koltuğa oturur. Oturduğu koltuğu döndürür.
@@ -483,6 +507,13 @@ end $$;
 create or replace function public.fg_delete_news(p_token text, p_id uuid) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 begin perform fg.moderator(p_token); delete from fg.news where id = p_id; end $$;
+create or replace function public.fg_set_rules(p_token text, p_text text) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform fg.moderator(p_token);
+  if char_length(trim(coalesce(p_text, ''))) > 3000 then raise exception 'Kurallar çok uzun, biraz kısalt.'; end if;
+  update fg.settings set rules = trim(coalesce(p_text, '')) where one;
+end $$;
 
 -- Üyeyi pasif yapar: grupta görünmez, giriş yapamaz; kayıtları silinmez.
 create or replace function public.fg_remove_member(p_token text, p_member uuid) returns void
@@ -656,6 +687,21 @@ end $$;
 create or replace function public.fg_push_off(p_token text) returns void
 language sql volatile security definer set search_path = '' as
 $$ delete from fg.push_subs where session_hash = fg.hash(p_token) $$;
+
+-- Başkanın elle yazdığı bildirim; uygulamada bir yere yazılmaz. p_member: null = herkes. Bildirimi açık kaç kişiye gideceğini döner.
+create or replace function public.fg_send_push(p_token text, p_member uuid, p_text text) returns int
+language plpgsql volatile security definer set search_path = '' as $$
+declare n int;
+begin
+  perform fg.moderator(p_token);
+  p_text := trim(coalesce(p_text, ''));
+  if p_text = '' then raise exception 'Bildirim metnini yaz.'; end if;
+  if char_length(p_text) > 180 then raise exception 'Bildirim en fazla 180 karakter olabilir.'; end if;
+  select count(distinct m.id) into n from fg.push_subs p join fg.sessions s on s.token_hash = p.session_hash join fg.members m on m.id = s.member_id
+   where m.active and (p_member is null or m.id = p_member);
+  if n > 0 then perform fg.push_say(case when p_member is not null then array[p_member] end, 'Filmligünler', p_text, '#film', 86400); end if;
+  return n;
+end $$;
 
 -- Dakikada bir çalışan görev (aynı adla yeniden yazılınca kopyası oluşmaz).
 do $$

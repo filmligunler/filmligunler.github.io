@@ -102,6 +102,7 @@ export const store = {
     return s;
   },
   saveRating: (id, score, comment) => call('save_rating', { p_film: id, p_score: score, p_comment: comment }),
+  deleteRating: id => call('delete_rating', { p_film: id }),
   setPlan: (film, choice, seat) => call('set_plan', { p_film: film, p_choice: choice, p_seat: seat ?? null }),
   setRating: (member, film, score, comment) => call('set_rating', { p_member: member, p_film: film, p_score: score, p_comment: comment }),
   setPastOpen: on => call('set_past_open', { p_open: on }),
@@ -113,6 +114,8 @@ export const store = {
   removeStar: (id, reason) => call('remove_star', { p_member: id, p_reason: reason }),
   addNews: text => call('add_news', { p_text: text }),
   deleteNews: id => call('delete_news', { p_id: id }),
+  setRules: text => call('set_rules', { p_text: text }),
+  sendPush: (member, text) => call('send_push', { p_member: member || null, p_text: text }),
   removeMember: id => call('remove_member', { p_member: id }),
   setBg: bg => call('set_bg', { p_bg: bg }),
   rename: name => call('rename', { p_name: name }),
