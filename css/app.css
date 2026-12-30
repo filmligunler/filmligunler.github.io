@@ -191,10 +191,10 @@ details{background:var(--pink);border-radius:24px;padding:0 20px}summary{min-hei
 /* bilet yükselirken kamera hafif geri çekilir */
 @keyframes in-wide{to{transform:translateY(calc(30px*var(--k,1))) scale(calc(var(--k,1)*.9))}}
 /* dokununca: koçan kopar, tabeladaki logoya hızla yaklaşılır, logonun pembesi ekranı doldurup sayfanın rengine döner */
-.open .stub{animation:in-tear .75s ease-in forwards}.open .bubble{animation:in-hop .4s cubic-bezier(.3,1.5,.5,1) both}.open .street{animation:in-near .48s .85s cubic-bezier(.7,0,.85,.4) forwards}
-.open .cover{animation:in-dark .15s 1.19s forwards,in-cream .35s 1.36s forwards,in-gone 0s 1.85s forwards}
-.open .face .av{animation:in-pop .6s 1.5s cubic-bezier(.3,1.6,.5,1) forwards}.open.fly .face{animation:in-fly .55s 2.25s cubic-bezier(.5,0,.7,.6) forwards}
-.open .pops i{animation:in-side 1.75s calc(1.6s + var(--d)) cubic-bezier(.12,.62,.55,1)}.open .pops b{animation:in-toss 1.75s calc(1.6s + var(--d)) both}
+.open .stub{animation:in-tear .75s ease-in forwards}.open .bubble{animation:in-hop .4s cubic-bezier(.3,1.5,.5,1) both}.open .street{animation:in-near .7s .85s cubic-bezier(.7,0,.85,.4) forwards}
+.open .cover{animation:in-dark .2s 1.33s forwards,in-cream .35s 1.57s forwards,in-gone 0s 2.05s forwards}
+.open .face .av{animation:in-pop .6s 1.7s cubic-bezier(.3,1.6,.5,1) forwards}.open.fly .face{animation:in-fly .55s 2.45s cubic-bezier(.5,0,.7,.6) forwards}
+.open .pops i{animation:in-side 1.75s calc(1.8s + var(--d)) cubic-bezier(.12,.62,.55,1)}.open .pops b{animation:in-toss 1.75s calc(1.8s + var(--d)) both}
 @keyframes in-pop{from{transform:scale(0)}to{transform:none}}@keyframes in-hop{from{transform:scale(.7)}to{transform:none}}@keyframes in-near{99%{visibility:visible}to{transform:scale(var(--z,12));visibility:hidden}}
 @keyframes in-cream{to{background:var(--cream)}}@keyframes in-gone{to{visibility:hidden}}
 @keyframes in-tear{0%{transform:none}22%{transform:translate(7px,2px) rotate(9deg)}38%{transform:translate(7px,2px) rotate(7deg)}to{transform:translate(46px,70vh) rotate(75deg)}}

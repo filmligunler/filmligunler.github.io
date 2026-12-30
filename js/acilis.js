@@ -4,7 +4,7 @@ import { icon } from './ui.js';
 // arkasından yükselir. Dokununca koçan kopar, tabeladaki logoya hızla yaklaşılır; arkasından üyenin çizimi ve sıradaki ekran parça parça gelir.
 // Gişenin zamanlaması css/app.css içinde (.intro), sayfanın gelişi burada.
 const corn = '<svg viewBox="0 0 40 40"><g fill="#fff0c2" stroke="#d9963c" stroke-width="1.6"><circle cx="13" cy="16" r="8.5"/><circle cx="26" cy="13" r="8.5"/><circle cx="28" cy="25" r="8"/><circle cx="16" cy="27" r="8"/></g><circle cx="20.5" cy="20" r="7.5" fill="#fff0c2"/><path d="M15 20q4-4 8 0" fill="none" stroke="#d9963c" stroke-width="1.6" stroke-linecap="round"/></svg>';
-const COUNT = 22, ARRIVE = 1950, END = 3750, DIM = 700;   // dokunuştan sonra, ms
+const COUNT = 22, ARRIVE = 2150, END = 3950, DIM = 700;   // dokunuştan sonra, ms
 
 const still = () => document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const spring = 'cubic-bezier(.3,1.6,.5,1)', up = { opacity: 0, translate: '0 28px' }, pop = { opacity: 0, scale: '.3' };
