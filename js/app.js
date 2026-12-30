@@ -135,7 +135,7 @@ function planCard(f) {
   const seats = h.rows.map(len => `<div>${Array.from({ length: len }, () => seat(n++)).join('')}</div>`).join('');
   const side = k => { const ms = votersOf(f, k); return `<div class="side${p === k ? ' on' : ''}">${pick(k)}${ms.length ? `<div class="faces">${ms.map(m => avatar(m)).join('')}</div>` : ''}</div>`; };
   const [row, no] = p === 'yes' ? h.place(h.seatOf(me.id)) : [];
-  const pass = p === 'yes' ? `<div class="pass">${ticket(`${avatar(me)}<div><small>1 kişilik bilet</small><h3>${esc(f.title)}</h3><p>${f.startAt || f.rateAt ? `${talkDay(f)}, ${hours(f)}` : 'Günü belli değil'}</p><b class="stamp">İzleyeceğim</b></div>`,
+  const pass = p === 'yes' ? `<div class="pass">${ticket(`${avatar(me)}<div><small>1 kişilik bilet</small><h3>${esc(f.title)}</h3><p>${dayOf(f) ? talkDay(f) : 'Günü belli değil'}</p><b class="stamp">İzleyeceğim</b></div>`,
     `<p><small>${row}. sıra</small>${no}. koltuk</p><i class="bars" aria-hidden="true"></i>`)}${btn('plan', 'Bileti iade et', 'quiet', `data-id="${id}/yes"`)}</div>` : pick('yes', '<small>Biletini al</small>');
   return `<section class="poll" data-act="plans" data-id="${id}"><h2>Yerini al</h2>
     <div class="hall"><div class="screen">Perde</div><div class="seats">${seats}</div></div>${pass}
