@@ -93,7 +93,7 @@ const TOP = svg('top', `${stripes}<path d="M22 170h316v9H22z" fill="#64273340"/>
 const LIGHTS = svg('lights', `<g>${bulbs(0)}</g><g>${bulbs(1)}</g>`);
 
 // Örtü açıkken dokunuş ve tuşlar alttaki sayfaya geçmez; dokununca open çalışır.
-function hold(el, open) {
+export function hold(el, open) {
   const key = e => { e.stopPropagation(); e.preventDefault(); if (['Enter', ' '].includes(e.key)) open(); };
   for (const t of ['touchstart', 'touchmove', 'touchend']) el.addEventListener(t, e => e.stopPropagation(), { passive: true });   // alttaki sayfa çekilip yenilenmesin
   el.addEventListener('click', e => { e.stopPropagation(); open(); });

@@ -1,4 +1,5 @@
 import { enterFilm, guard, leaveWelcome, playIntro, playStar } from './acilis.js';
+import { playReel, stopBetween } from './serit.js';
 import { CONFIG } from './config.js';
 import { store } from './store.js';
 import { esc, num, avg, day, clock, when, weekday, localInput, icon, poster, shrink, cleanName, warmPosters } from './ui.js';
@@ -344,7 +345,7 @@ function viewProfile(id = S.me.id) {
 const row = (act, title, sub = '', id = '', lead = '') => `<li><button type="button" data-act="${act}" data-id="${esc(id)}">${lead}<span class="t"><strong>${title}</strong>${sub ? `<small>${sub}</small>` : ''}</span>${icon('ileri')}</button></li>`;
 
 // Geçici: başkanlar yeni animasyonları temsili olarak izler; renk, yıldız ve kayıtlar değişmez.
-const previews = () => `<section><h2>Animasyonları izle</h2><p class="sub">Yalnızca gösterim içindir. Yıldız sayın ve arka plan rengin değişmez.</p><ul class="rows">${row('replay', 'İlk açılış', 'Yeni üyenin ilk girişte göreceği', 'new')}${row('replay', 'Yıldız kazanma', 'Yıldız kazanan üyenin göreceği', 'show')}</ul></section>`;
+const previews = () => `<section><h2>Animasyonları izle</h2><p class="sub">Yalnızca gösterim içindir. Yıldız sayın ve arka plan rengin değişmez.</p><ul class="rows">${row('replay', 'İlk açılış', 'Yeni üyenin ilk girişte göreceği', 'new')}${row('replay', 'Yıldız kazanma', 'Yıldız kazanan üyenin göreceği', 'show')}${row('replay', 'Film sayısı', '10. filmine puan veren üyenin göreceği', 'film10')}</ul></section>`;
 
 function viewManage() {
   if (!S.me.isMod) return viewHome();
@@ -571,7 +572,7 @@ function fame() {
   const mine = starList(S.me.id), fresh = mine.filter(s => s.at > seen), n = starSum(fresh);
   if (n < 1) return free();   // yeni yıldız yok ya da verilip silinmiş
   // Pencere açıkken, yazı yazarken ya da puan verirken araya girmez.
-  if (document.hidden || sheet.open || turning || $('.fame,.welcome') || document.activeElement?.matches('input:not([type=range]),textarea,select')) { free(); fameTimer = setTimeout(fame, 600); return; }
+  if (document.hidden || sheet.open || turning || $('.fame,.reel,.welcome') || document.activeElement?.matches('input:not([type=range]),textarea,select')) { free(); fameTimer = setTimeout(fame, 600); return; }
   unguard ||= guard();
   if ($('.intro,.flyer') || performance.now() < starAt) { fameTimer = setTimeout(fame, 100); return; }
   const given = [];
@@ -590,6 +591,7 @@ if (store.isDemo) {
   document.body.classList.add('is-demo');
 }
 function replay(kind) {
+  if (kind.startsWith('film')) { closeSheet(); reel(+kind.slice(4)).then(() => toast('Gösterim bitti.')); return; }
   if (kind === 'show') { playStar({ face: avatar(self()), count: 1, reasons: ['Örnek sebep: Film gecesinin sunumu'] }).then(() => toast('Gösterim bitti, yıldız sayın değişmedi.')); return; }
   const many = { star: 1, star3: 3 }[kind];
   if (many) { closeSheet(); playStar({ face: avatar(self()), count: many, reasons: ['Parazit tartışmasını açan yorum', 'Dört haftadır ilk puan veren üye', 'Film gecesinin sunumu'].slice(0, many) }); return; }
@@ -728,6 +730,9 @@ const texts = {
 };
 
 /* ---------- olaylar ---------- */
+// Kendi puan verdiği film sayısı (açıklanmamış haftanın filmi de sayılır) ve film şeridinde görünecek afişler, en yeniden eskiye.
+const seenCount = () => S.ratings.filter(r => r.memberId === S.me.id).length;
+const reel = count => playReel({ count, posters: S.films.filter(f => f.poster && mine(f)).reverse().slice(0, 9).map(f => f.poster) });
 const done = async msg => { closeSheet(); await refresh(); toast(msg); };
 
 const acts = {
@@ -767,7 +772,7 @@ const acts = {
   'del-member': id => ask('Üye pasif yapılsın mı?', `${esc(name(id))} grupta görünmez ve giriş yapamaz. Puanları ve yorumları filmlerde kalır. İstediğin zaman Yönet sayfasından yeniden aktif yaparsın.`, 'Pasif yap', async () => { await store.removeMember(id); await done(`${name(id)} pasif yapıldı.`); }),
   'restore-member': async id => { await store.restoreMember(id); await done(`${name(id)} yeniden aktif.`); },
   'renew-code': () => ask('Davet kodu yenilensin mi?', 'Eski davet linkiyle artık giriş yapılamaz. Şimdi girmiş olanlar etkilenmez; gruba yeni linki göndermen gerekir.', 'Kodu yenile', async () => { await store.renewCode(); await done('Davet kodu yenilendi.'); }),
-  'replay-form': () => openSheet('Animasyonu oynat', `<p>Hangi üyenin göreceği hâli oynasın?</p><div class="acts">${btn('replay', 'İlk kez giren üye', 'main', 'data-id="new"')}${btn('replay', 'Profili hazır üye', '', 'data-id="old"')}${btn('replay', 'Sonraki açılışlar', '', 'data-id="open"')}${btn('replay', 'Yıldız kazanınca', '', 'data-id="star"')}${btn('replay', 'Üç yıldız birden', '', 'data-id="star3"')}</div>`),
+  'replay-form': () => openSheet('Animasyonu oynat', `<p>Hangi üyenin göreceği hâli oynasın?</p><div class="acts">${btn('replay', 'İlk kez giren üye', 'main', 'data-id="new"')}${btn('replay', 'Profili hazır üye', '', 'data-id="old"')}${btn('replay', 'Sonraki açılışlar', '', 'data-id="open"')}${btn('replay', 'Yıldız kazanınca', '', 'data-id="star"')}${btn('replay', 'Üç yıldız birden', '', 'data-id="star3"')}${btn('replay', '10. film', '', 'data-id="film10"')}${btn('replay', '100. film', '', 'data-id="film100"')}</div>`),
   replay,
   'replay-end': () => { asNew = false; bgPick = ''; render(); },
   'reset-demo': () => ask('Örnek veriler sıfırlansın mı?', 'Denerken yaptığın bütün değişiklikler silinir.', 'Sıfırla', async () => { await store.resetDemo(); draft = null; localStorage.removeItem(INVITE); location.hash = ''; await done('Örnek veriler yenilendi.'); }),
@@ -832,7 +837,11 @@ const forms = {
   rating: async (d, el) => {
     if (!$('#score').dataset.set) throw Error('Önce puanını seç.');
     await planJob;
-    await store.saveRating(el.dataset.film, +d.score, d.comment); draft = null; await done('Puanın kaydedildi.');
+    const before = seenCount(), again = S.ratings.some(r => r.memberId === S.me.id && r.filmId === el.dataset.film);
+    await store.saveRating(el.dataset.film, +d.score, d.comment); draft = null;
+    closeSheet(); await refresh();
+    const stop = again ? 0 : stopBetween(before, seenCount());   // puanını düzeltince yeniden oynamaz
+    if (stop) reel(stop).then(() => toast('Puanın kaydedildi.')); else toast('Puanın kaydedildi.');
   },
   film: async (d, el) => {
     const { old, data } = await filmData(d, el);
