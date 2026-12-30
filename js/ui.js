@@ -56,13 +56,24 @@ export async function warmPosters(films) {
     if (!shots.has(data)) shots.set(data, URL.createObjectURL(blob));
   } catch { /* gerekince posterUrl açar */ }
 }
-export function poster(f, cls = '', lazy = false) {
-  const url = f.poster && posterUrl(f.poster);
-  if (url) return `<div class="poster ${cls}" data-poster="${esc(f.id)}"><img src="${url}" alt="${esc(f.title)} afişi"${lazy ? ' loading="lazy" decoding="async"' : ''}></div>`;
+function drawn(f) {
   let h = 7;
   for (const c of f.title) h = (h * 31 + c.codePointAt(0)) >>> 0;
   const t = tones[h % tones.length];
-  return `<div class="poster ${cls}" data-poster="${esc(f.id)}" aria-hidden="true" style="background:${t[0]}"><svg viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice">${scenes[(h >>> 5) % scenes.length](t)}</svg><b lang="tr">${esc(f.title)}</b></div>`;
+  return [t[0], scenes[(h >>> 5) % scenes.length](t)];
+}
+// Tuvale çizilecek görselin adresi: afiş, yoksa aynı filmin çizimi.
+export function posterSrc(f) {
+  const url = f.poster && posterUrl(f.poster);
+  if (url) return url;
+  const [bg, scene] = drawn(f);
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300" viewBox="0 0 200 300"><path d="M0 0h200v300H0z" fill="${bg}"/>${scene}</svg>`)}`;
+}
+export function poster(f, cls = '', lazy = false) {
+  const url = f.poster && posterUrl(f.poster);
+  if (url) return `<div class="poster ${cls}" data-poster="${esc(f.id)}"><img src="${url}" alt="${esc(f.title)} afişi"${lazy ? ' loading="lazy" decoding="async"' : ''}></div>`;
+  const [bg, scene] = drawn(f);
+  return `<div class="poster ${cls}" data-poster="${esc(f.id)}" aria-hidden="true" style="background:${bg}"><svg viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice">${scene}</svg><b lang="tr">${esc(f.title)}</b></div>`;
 }
 
 // Telefondan seçilen afişi küçültür; böylece kayıtlar hafif kalır.

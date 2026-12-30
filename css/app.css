@@ -230,11 +230,13 @@ nav [aria-current] .av{transform:translateY(-10px) scale(.82);box-shadow:0 0 0 1
 /* film sayısı kutlaması: şerit js/serit.js içinde çizilir, ortadaki sayaç eski filmlerin geri sayımı gibidir */
 .reel{position:fixed;inset:0;z-index:30;overflow:hidden;outline:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:#0000}
 .reel .veil{position:absolute;inset:0;background:#fff6eaf5;animation:in-dark .4s ease-out both}.reel canvas{position:absolute;inset:0;width:100%;height:100%}
-.reel .card{position:absolute;left:50%;top:50%;width:min(290px,80vw);padding:24px 18px 18px;border-radius:30px;background:#fffbf5;box-shadow:0 4px 20px #64273340;display:grid;justify-items:center;text-align:center;translate:-50% -50%;animation:in-pop .45s .4s cubic-bezier(.3,1.4,.5,1) both}
-.reel .lead{position:relative;width:138px;height:138px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:linear-gradient(var(--rose) 0 0) 50%/1.5px 100% no-repeat,linear-gradient(var(--rose) 0 0) 50%/100% 1.5px no-repeat,var(--pink);box-shadow:inset 0 0 0 5px var(--red),inset 0 0 0 10px #fffbf5,inset 0 0 0 12px var(--rose)}
+.reel .box{position:absolute;left:50%;top:50%;width:min(264px,72vw);display:grid;justify-items:center;translate:-50% -50%;animation:in-pop .45s .4s cubic-bezier(.3,1.4,.5,1) both}
+.reel .card{position:relative;width:100%;margin-top:10px;padding:16px 14px 14px;border-radius:26px;overflow:hidden;background:#fffbf5;box-shadow:0 4px 20px #64273340;display:grid;justify-items:center;text-align:center}.reel .card>:not(.rays){position:relative}
+.reel .rays{position:absolute;left:50%;top:50%;width:420px;height:420px;margin:-210px;background:repeating-conic-gradient(#fcdee1 0 15deg,#fffbf5 15deg 30deg);animation:rl-sweep 16s linear infinite}
+.reel .lead{position:relative;width:112px;height:112px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:linear-gradient(var(--rose) 0 0) 50%/1.5px 100% no-repeat,linear-gradient(var(--rose) 0 0) 50%/100% 1.5px no-repeat,var(--pink);box-shadow:inset 0 0 0 5px var(--red),inset 0 0 0 10px #fffbf5,inset 0 0 0 12px var(--rose)}
 .reel .lead:before{content:"";position:absolute;inset:12px;border-radius:50%;background:conic-gradient(#cf3a4838,#cf3a4800 70%);animation:rl-sweep 1s .4s linear infinite}
-.reel b{position:relative;font-weight:500;font-size:56px;line-height:1;color:var(--red)}.reel h2{margin:16px 0 4px;font-size:25px;color:var(--red)}.reel p{margin:0;text-wrap:balance}.reel small{margin-top:14px;font-size:15px;color:var(--dim);opacity:0}
-.reel.ready small{animation:fm-hint 2s ease-in-out infinite}.reel.bye .card{animation:in-fade .3s both}.reel.bye canvas+canvas{animation:in-fade .7s .3s both}.reel.bye .veil{animation:in-fade .5s .65s both}@keyframes rl-sweep{to{transform:rotate(1turn)}}
+.reel b{position:relative;font-weight:500;font-size:46px;line-height:1;color:var(--red)}.reel h2{margin:0 0 4px;font-size:25px;color:var(--red)}.reel p{margin:0;text-wrap:balance}.reel small{margin-top:10px;font-size:15px;color:var(--ink);opacity:0}
+.reel.ready small{animation:fm-hint 2s ease-in-out infinite}.reel.bye .box{animation:in-fade .3s both}.reel.bye canvas+canvas{animation:in-fade .7s .3s both}.reel.bye .veil{animation:in-fade .5s .65s both}@keyframes rl-sweep{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.reel *{animation:none!important}.reel.ready small{opacity:1}}
 /* alt barda Yıldızlar: tablodaki gibi içi dolu */
 nav a[href="#yildiz"] .i{fill:var(--rose);color:var(--red)}
