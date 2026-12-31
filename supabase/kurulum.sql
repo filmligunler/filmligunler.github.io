@@ -74,9 +74,12 @@ create table if not exists fg.ratings (
   film_id uuid not null references fg.films on delete cascade,
   member_id uuid not null references fg.members on delete cascade,
   score numeric(3,1) not null check (score between 1 and 10),
-  comment text not null default '' check (char_length(comment) <= 1000),
+  comment text not null default '' check (char_length(comment) <= 5000),
   primary key (film_id, member_id)
 );
+-- Yorum sınırı eskiden 1000 karakterdi.
+alter table fg.ratings drop constraint if exists ratings_comment_check;
+alter table fg.ratings add constraint ratings_comment_check check (char_length(comment) <= 5000);
 -- film_top: üyenin puan verdiği en yüksek film sayısı. Puanını geri alıp yeniden verince film sayısı kutlaması tekrarlanmaz.
 alter table fg.members add column if not exists film_top int not null default 0;
 update fg.members m set film_top = x.n from (select member_id, count(*) as n from fg.ratings group by member_id) x where x.member_id = m.id and x.n > m.film_top;
@@ -89,7 +92,7 @@ drop trigger if exists top_up on fg.ratings;
 create trigger top_up after insert on fg.ratings for each row execute function fg.top_up();
 -- rules: grup kuralları, her satır bir kural.
 alter table fg.settings add column if not exists rules text not null default '' check (char_length(rules) <= 3000);
--- Haftanın filmi anketi, herkes görür. yes: izleyeceğim (puan ve yorum açılır), no: izlemeyeceğim, seen: izledim (semboliktir, hiçbir şeyi değiştirmez).
+-- Haftanın filmi anketi, herkes görür. yes: izleyeceğim, seen: izledim (ikisi de puan ve yorumu açar), no: izlemeyeceğim. Puan verenin işareti kilitlenir.
 create table if not exists fg.plans (
   film_id uuid not null references fg.films on delete cascade,
   member_id uuid not null references fg.members on delete cascade,
@@ -322,15 +325,15 @@ begin
   select * into f from fg.films where id = p_film and (rate_at <= now() or id = fg.current_film());
   if f.id is null then raise exception 'Film bulunamadı.'; end if;
   if not fg.can_rate(f, fg.current_film()) then raise exception 'Bu filmin puanlaması kapandı.'; end if;
-  if (f.rate_at is null or f.rate_at > now()) and not exists (select 1 from fg.plans where film_id = f.id and member_id = u.id and choice = 'yes') then
-    raise exception 'Puan vermek için önce "İzleyeceğim" seçeneğine dokun.';
+  if (f.rate_at is null or f.rate_at > now()) and not exists (select 1 from fg.plans where film_id = f.id and member_id = u.id and choice in ('yes', 'seen')) then
+    raise exception 'Puan vermek için önce "İzleyeceğim" ya da "İzledim" seçeneğine dokun.';
   end if;
   if p_score is null or p_score not between 1 and 10 or p_score <> round(p_score, 1) then raise exception 'Önce puanını seç.'; end if;
   if coalesce(f.start_at, f.rate_at) <= now() then   -- puanlar açıldı: verilmiş puan değişmez, vermeyen bir kez ekler
-    insert into fg.ratings values (f.id, u.id, p_score, left(trim(coalesce(p_comment, '')), 1000)) on conflict do nothing;
+    insert into fg.ratings values (f.id, u.id, p_score, left(trim(coalesce(p_comment, '')), 5000)) on conflict do nothing;
     if not found then raise exception 'Puanlar açıldı, puanın artık değiştirilemez.'; end if;
   else
-    insert into fg.ratings values (f.id, u.id, p_score, left(trim(coalesce(p_comment, '')), 1000))
+    insert into fg.ratings values (f.id, u.id, p_score, left(trim(coalesce(p_comment, '')), 5000))
       on conflict (film_id, member_id) do update set score = excluded.score, comment = excluded.comment;
   end if;
 end $$;
@@ -354,6 +357,7 @@ begin
   -- Film satırı kilitlenir: aynı koltuğa aynı anda dokunan iki kişiden ilki oturur.
   perform 1 from fg.films where id = p_film and (rate_at is null or rate_at > now()) for update;
   if not found then raise exception 'Bu filmin haftası bitti.'; end if;
+  if exists (select 1 from fg.ratings where film_id = p_film and member_id = u.id) then raise exception 'Bu filme puan verdin, işaretin değişmez.'; end if;
   if p_choice is null then delete from fg.plans where film_id = p_film and member_id = u.id; return null; end if;
   if p_choice not in ('yes', 'no', 'seen') then raise exception 'Bir seçim yap.'; end if;
   if p_choice = 'yes' then
@@ -386,7 +390,7 @@ begin
   if not exists (select 1 from fg.members where id = p_member) then raise exception 'Üye bulunamadı.'; end if;
   if not exists (select 1 from fg.films where id = p_film and rate_at <= now()) then raise exception 'Yalnızca geçmişteki filmlerin puanı düzenlenebilir.'; end if;
   if p_score is null or p_score not between 1 and 10 or p_score <> round(p_score, 1) then raise exception 'Puan 1 ile 10 arasında olmalı.'; end if;
-  insert into fg.ratings values (p_film, p_member, p_score, left(trim(coalesce(p_comment, '')), 1000))
+  insert into fg.ratings values (p_film, p_member, p_score, left(trim(coalesce(p_comment, '')), 5000))
     on conflict (film_id, member_id) do update set score = excluded.score, comment = excluded.comment;
 end $$;
 
@@ -496,13 +500,17 @@ begin
   insert into fg.stars (member_id, reason, delta) values (p_member, left(trim(coalesce(p_reason, '')), 140), -1);
 end $$;
 
-create or replace function public.fg_add_news(p_token text, p_text text) returns void
+-- p_push: duyuru bildirim olarak da gitsin mi?
+create or replace function public.fg_add_news(p_token text, p_text text, p_push boolean) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 begin
   perform fg.moderator(p_token);
   if trim(coalesce(p_text, '')) = '' then raise exception 'Duyuru metnini yaz.'; end if;
-  insert into fg.news (text) values (left(trim(p_text), 1000));
+  insert into fg.news (text, told) values (left(trim(p_text), 1000), not coalesce(p_push, false));
 end $$;
+-- Telefonunda eski sürüm açık kalanlar için: orada seçenek yoktu, bildirim hep giderdi.
+create or replace function public.fg_add_news(p_token text, p_text text) returns void
+language plpgsql volatile security definer set search_path = '' as $$ begin perform public.fg_add_news(p_token, p_text, true); end $$;
 
 create or replace function public.fg_delete_news(p_token text, p_id uuid) returns void
 language plpgsql volatile security definer set search_path = '' as $$
@@ -688,20 +696,26 @@ create or replace function public.fg_push_off(p_token text) returns void
 language sql volatile security definer set search_path = '' as
 $$ delete from fg.push_subs where session_hash = fg.hash(p_token) $$;
 
--- Başkanın elle yazdığı bildirim; uygulamada bir yere yazılmaz. p_member: null = herkes. Bildirimi açık kaç kişiye gideceğini döner.
-create or replace function public.fg_send_push(p_token text, p_member uuid, p_text text) returns int
+-- Başkanın elle yazdığı bildirim; uygulamada bir yere yazılmaz. p_members: null = herkes. Bildirimi açık kaç kişiye gideceğini döner.
+create or replace function public.fg_send_push(p_token text, p_members uuid[], p_title text, p_text text) returns int
 language plpgsql volatile security definer set search_path = '' as $$
 declare n int;
 begin
   perform fg.moderator(p_token);
-  p_text := trim(coalesce(p_text, ''));
+  p_text := trim(coalesce(p_text, '')); p_title := trim(coalesce(p_title, ''));
   if p_text = '' then raise exception 'Bildirim metnini yaz.'; end if;
-  if char_length(p_text) > 180 then raise exception 'Bildirim en fazla 180 karakter olabilir.'; end if;
+  if char_length(p_title) > 40 then raise exception 'Başlık en fazla 40 karakter olabilir.'; end if;
+  if char_length(p_text) > 240 then raise exception 'Mesaj en fazla 240 karakter olabilir.'; end if;
+  if cardinality(p_members) = 0 then raise exception 'En az bir üye seç.'; end if;
   select count(distinct m.id) into n from fg.push_subs p join fg.sessions s on s.token_hash = p.session_hash join fg.members m on m.id = s.member_id
-   where m.active and (p_member is null or m.id = p_member);
-  if n > 0 then perform fg.push_say(case when p_member is not null then array[p_member] end, 'Filmligünler', p_text, '#film', 86400); end if;
+   where m.active and (p_members is null or m.id = any(p_members));
+  if n > 0 then perform fg.push_say(p_members, coalesce(nullif(p_title, ''), 'Filmligünler'), p_text, '#film', 86400); end if;
   return n;
 end $$;
+-- Telefonunda eski sürüm açık kalanlar için.
+create or replace function public.fg_send_push(p_token text, p_member uuid, p_text text) returns int
+language plpgsql volatile security definer set search_path = '' as $$
+begin return public.fg_send_push(p_token, case when p_member is not null then array[p_member] end, '', p_text); end $$;
 
 -- Dakikada bir çalışan görev (aynı adla yeniden yazılınca kopyası oluşmaz).
 do $$

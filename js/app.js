@@ -109,7 +109,7 @@ function results(f) {
 // Puanlama bitişini yalnızca başkanlar görür.
 const closing = f => f.closeAt ? `<p class="hint">Puanlama ${new Date(f.closeAt) > now() ? 'bitişi' : 'kapandı'}: ${when(f.closeAt)}. Bunu yalnızca başkanlar görür.</p>` : '';
 
-// Anket kartı haftanın filminde ve pazartesi duyurulan filmde durur. Yalnızca "İzleyeceğim" puan ve yorumu açar; "İzledim" semboliktir.
+// Anket kartı haftanın filminde ve pazartesi duyurulan filmde durur. "İzleyeceğim" ve "İzledim" puan ve yorumu açar. Puan verenin işareti kilitlenir; değiştirmek için önce puanını geri alır.
 const CHOICES = [['yes', 'İzleyeceğim'], ['no', 'İzlemeyeceğim'], ['seen', 'İzledim']];
 // İşaretleme sırasıyla gelir; sunucu öyle sıralar.
 const votersOf = (f, choice) => (S.plans || []).filter(p => p.filmId === f.id && p.choice === choice).map(p => active().find(m => m.id === p.memberId)).filter(Boolean);
@@ -130,21 +130,22 @@ function hallOf(f) {
 }
 function planCard(f) {
   if (over(f) || ![S.current, coming()?.id].includes(f.id)) return '';
-  const p = planOf(f), id = esc(f.id), h = hallOf(f), me = self();
-  const pick = (k, extra = '') => `<button type="button" data-act="plan" data-id="${id}/${k}" aria-pressed="${p === k}"><span>${CHOICES.find(c => c[0] === k)[1]}</span>${extra}</button>`;
+  const p = planOf(f), id = esc(f.id), h = hallOf(f), me = self(), fixed = !!mine(f), lock = fixed ? ' disabled' : '';
+  const pick = (k, extra = '') => `<button type="button" data-act="plan" data-id="${id}/${k}" aria-pressed="${p === k}"${lock}><span>${CHOICES.find(c => c[0] === k)[1]}</span>${extra}</button>`;
   const seat = s => {
     const m = h.at[s], [row, no] = h.place(s);
-    return m ? `<i class="seat${m.id === me.id ? ' me' : ''}" aria-hidden="true">${avatar(m)}</i>` : `<button type="button" class="seat" data-act="plan" data-id="${id}/yes/${s}" aria-label="${row}. sıra ${no}. koltuk, boş"></button>`;
+    return m ? `<i class="seat${m.id === me.id ? ' me' : ''}" aria-hidden="true">${avatar(m)}</i>` : `<button type="button" class="seat" data-act="plan" data-id="${id}/yes/${s}" aria-label="${row}. sıra ${no}. koltuk, boş"${lock}></button>`;
   };
   let n = 0;
   const seats = h.rows.map(len => `<div>${Array.from({ length: len }, () => seat(n++)).join('')}</div>`).join('');
   const side = k => { const ms = votersOf(f, k); return `<div class="side${p === k ? ' on' : ''}">${pick(k)}${ms.length ? `<div class="faces">${ms.map(m => avatar(m)).join('')}</div>` : ''}</div>`; };
   const [row, no] = p === 'yes' ? h.place(h.seatOf(me.id)) : [];
   const pass = p === 'yes' ? `<div class="pass">${ticket(`${avatar(me)}<div><small>1 kişilik bilet</small><h3>${esc(f.title)}</h3><p>${dayOf(f) ? talkDay(f) : 'Günü belli değil'}</p><b class="stamp">İzleyeceğim</b></div>`,
-    `<p><small>${row}. sıra</small>${no}. koltuk</p><i class="bars" aria-hidden="true"></i>`)}${btn('plan', 'Bileti iade et', 'quiet', `data-id="${id}/yes"`)}</div>` : pick('yes', '<small>Biletini al</small>');
-  return `<section class="poll" data-act="plans" data-id="${id}"><h2>Yerini al</h2>
+    `<p><small>${row}. sıra</small>${no}. koltuk</p><i class="bars" aria-hidden="true"></i>`)}${fixed ? '' : btn('plan', 'Bileti iade et', 'quiet', `data-id="${id}/yes"`)}</div>` : pick('yes', '<small>Biletini al</small>');
+  return `<section class="poll${fixed ? ' fixed' : ''}" data-act="plans" data-id="${id}"><h2>Yerini al</h2>
     <div class="hall"><div class="screen">Perde</div><div class="seats">${seats}</div></div>${pass}
     <div class="sides">${side('no')}${side('seen')}</div>
+    ${fixed ? `<p class="hint">Puan verdiğin için işaretin kilitli.${open(f) || f.canRate === false ? '' : ' Değiştirmek için önce puanını geri al.'}</p>` : ''}
     ${btn('plans', 'Kimler işaretledi?', 'quiet', `data-id="${id}"`)}</section>`;
 }
 function planSheet(id) {
@@ -156,21 +157,42 @@ function planSheet(id) {
     + plain('İzlemeyeceğim', abc(votersOf(f, 'no'))) + plain('İzledim', abc(votersOf(f, 'seen')));
   openSheet('Kimler işaretledi?', `<p class="sub">${esc(f.title)}</p>${body || '<p>Henüz kimse işaretlemedi.</p>'}`);
 }
-// İşaret ekranda hemen değişir, sunucuya arkadan yazılır. Arka arkaya dokunulursa yalnızca son hâli gider.
+// İşaret ve puan ekranda hemen değişir, sunucuya arkadan sırayla yazılır. Arka arkaya dokunulursa yalnızca son hâli gider.
+// planWants: film → [seçim, koltuk] ya da "rate:film" → { run, ok, fail }
 const planWants = new Map();
 let planJob = null, planSeq = 0;   // planSeq: işaretlenirken yola çıkmış eski veri ekrana basılmasın
 async function sendPlans() {
   try {
-    while (planWants.size) { const [[film, [choice, seat]]] = planWants; planWants.delete(film);
+    while (planWants.size) { const [[film, want]] = planWants; planWants.delete(film);
+      if (want.run) { try { await want.run(); } catch (e) { want.fail(); throw e; } want.ok(); continue; }
+      const [choice, seat] = want;
       const got = await store.setPlan(film, choice, seat), mine = S.plans.find(p => p.filmId === film && p.memberId === S.me.id);
       if (!planWants.has(film) && mine && mine.seat !== got) { mine.seat = got; shown = digest(S); render(); }   // o koltuk bu arada dolmuş, sunucu yandakini verdi
     }
     planJob = null;
   } catch (e) {            // yazılamadı: gerçek duruma dön ve söyle
+    for (const w of planWants.values()) w.fail?.();
     planWants.clear(); planJob = null;
     await refresh().catch(() => {});
     toast(e.message);
   }
+}
+// Puanı yazar (next: { score, comment }) ya da geri alır (null). Sunucu kabul ederse true, etmezse eski hâline döner ve false.
+function writeRating(film, next) {
+  const isMine = r => r.filmId === film && r.memberId === S.me.id, was = S.ratings.find(isMine);
+  const put = r => {
+    S.ratings = S.ratings.filter(x => !isMine(x)); if (r) S.ratings.push(r);
+    S.rated[film] = (S.rated[film] || []).filter(id => id !== S.me.id); if (r) S.rated[film].push(S.me.id);
+    shown = digest(S); render();
+  };
+  S.me.filmTop = Math.max(S.me.filmTop || 0, seenCount());
+  put(next && { filmId: film, memberId: S.me.id, ...next });
+  planSeq++;
+  return new Promise(res => {
+    planWants.set(`rate:${film}`, { run: () => next ? store.saveRating(film, next.score, next.comment) : store.deleteRating(film), ok: () => res(true),
+      fail: () => { draft = next ? { filmId: film, ...next } : null; put(was); res(false); } });
+    planJob ||= sendPlans();
+  });
 }
 function votePlan(key) {
   const [film, k, n] = key.split('/'), f = S.films.find(f => f.id === film), before = planOf(f), choice = !n && before === k ? null : k, seat = n ? +n : null;
@@ -187,10 +209,10 @@ function votePlan(key) {
 function ratingForm(f) {
   const old = mine(f), late = open(f);
   if (late ? old : f.id !== S.current) return '';
-  // Puanlama kapandıysa ya da "İzleyeceğim" işaretli değilse form görünmez; verilmiş puan sahibine görünmeye devam eder.
-  if (f.canRate === false || !over(f) && planOf(f) !== 'yes') return old ? `<section><h2>Puanın</h2><ul class="rows votes">${voter(f, old)}</ul></section>` : '';
+  // Puanlama kapandıysa ya da film işaretli değilse form görünmez; verilmiş puan sahibine görünmeye devam eder.
+  if (f.canRate === false || !old && !over(f) && !['yes', 'seen'].includes(planOf(f))) return old ? `<section><h2>Puanın</h2><ul class="rows votes">${voter(f, old)}</ul></section>` : '';
   if (old) return `<section class="rated">${ticket(`<div class="dial">${ring(old.score)}<div><b>${num(old.score)}</b><small>puanın</small></div></div><div><h3>${esc(f.title)}</h3><b class="stamp">Damgalandı</b></div>`,
-    `<p>${old.comment ? esc(old.comment) : 'Yorum yazmadın.'}</p>`)}${btn('unrate', 'Puanı geri al', 'quiet', `data-id="${esc(f.id)}"`)}
+    `<div><p class="clip">${old.comment ? esc(old.comment) : 'Yorum yazmadın.'}</p>${old.comment.length > 200 ? btn('comment', 'Tamamını oku', 'quiet', `data-id="${esc(f.id)}/${esc(S.me.id)}"`) : ''}</div>`)}${btn('unrate', 'Puanı geri al', 'quiet', `data-id="${esc(f.id)}"`)}
     <p class="hint">Yorumlama başlayana kadar puanını ve yorumunu yalnızca sen görürsün. Değiştirmek için geri alıp yeniden damgala.</p></section>`;
   const d = draft?.filmId === f.id ? draft : { score: null, comment: '' };
   const mid = (CONFIG.scoreMin + CONFIG.scoreMax) / 2;
@@ -200,7 +222,7 @@ function ratingForm(f) {
       <div class="dial pick" id="dial"><input id="score" name="score" type="range" min="${CONFIG.scoreMin}" max="${CONFIG.scoreMax}" step="${CONFIG.scoreStep}" value="${d.score ?? start}" data-set="${d.score == null ? '' : 1}" aria-label="Puan">${ring(d.score)}<div><output id="score-out" for="score">${d.score == null ? '–' : num(d.score)}</output><small>puanın</small></div></div>
     ${btn('nudge', '+', 'round', `data-id="1" aria-label="Puanı ${num(CONFIG.scoreStep)} artır"`)}</div>
     <p class="hint" id="how">${d.score == null ? 'Halkayı parmağınla çevir, düğmelerle ince ayar yap.' : ''}</p>
-    <textarea id="comment" name="comment" rows="2" maxlength="1000" aria-label="Yorumun, isteğe bağlı" placeholder="Birkaç kelime yaz…">${esc(d.comment)}</textarea>
+    <textarea id="comment" name="comment" rows="5" maxlength="5000" aria-label="Yorumun, isteğe bağlı" placeholder="Birkaç kelime yaz…">${esc(d.comment)}</textarea>
     <button class="main">Bileti damgala</button>
     <p class="hint">${late ? 'Puanlar açıldı. Kaydettikten sonra puanını değiştiremezsin.' : 'Yorumlama başlayana kadar puanını ve yorumunu yalnızca sen görürsün.'}</p>
   </form>`;
@@ -294,6 +316,8 @@ function viewWelcome() {
 const starSum = list => list.reduce((t, s) => t + (s.delta || 1), 0);   // silinen yıldız -1 yazılır
 const starsOf = id => starSum(S.stars.filter(s => s.memberId === id));
 // Üyenin yalnızca sonuçları açılmış filmlere verdiği puanlar; gizli puanlar burada görünmez.
+// Üyenin puanladığı film sayısı. Puanı henüz gizli olan haftanın filmi de sayılır.
+const ratedCount = id => S.films.filter(f => (S.rated[f.id] || []).includes(id)).length;
 const votesOf = id => past().map(f => ({ f, r: ratingsOf(f).find(r => r.memberId === id) })).filter(x => x.r);
 const stats = list => `<dl class="stats">${list.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 
@@ -330,13 +354,13 @@ function rateSheet(key) {
     <form data-form="rateFor" data-id="${esc(id)}">
     ${f ? `<input type="hidden" name="film" value="${esc(f.id)}">` : `<label for="f-film">Film</label><select id="f-film" name="film" required><option value="">Film seç</option>${unrated(id).map(f => `<option value="${esc(f.id)}">${esc(f.title)}</option>`).join('')}</select>`}
     ${field('score', 'Puanı', 'required inputmode="decimal" autocomplete="off" maxlength="4" placeholder="7,5 gibi"', r ? num(r.score) : '')}
-    <label for="f-comment">Yorumu <small>(isteğe bağlı)</small></label><textarea id="f-comment" name="comment" rows="4" maxlength="1000">${esc(r?.comment)}</textarea>
+    <label for="f-comment">Yorumu <small>(isteğe bağlı)</small></label><textarea id="f-comment" name="comment" rows="5" maxlength="5000">${esc(r?.comment)}</textarea>
     <button class="main">Kaydet</button></form>`);
 }
 function viewSeen(id = S.me.id) {
-  const m = S.members.find(m => m.id === id), own = id === S.me.id, v = votesOf(id);
+  const m = S.members.find(m => m.id === id), own = id === S.me.id, v = votesOf(id), soon = own ? S.films.filter(f => !over(f) && mine(f)).map(f => ({ f, r: mine(f) })) : [];
   return `${head(own ? 'İzlediklerin' : 'İzledikleri', `<a class="back" href="#profil${own ? '' : `/${esc(id)}`}">${icon('geri')}Profil</a>`)}<main>
-    ${m ? `<p class="sub mid">${own ? '' : `${esc(m.name)}, `}${v.length} film</p>${S.me.isMod && unrated(id).length ? `<div class="acts add">${btn('rate-for', 'Puan ekle', '', `data-id="${esc(id)}"`)}</div>` : ''}<ul class="rows">${v.map(x => editVote(id, x)).join('')}</ul>` : ''}</main>`;
+    ${m ? `<p class="sub mid">${own ? '' : `${esc(m.name)}, `}${v.length + soon.length} film</p>${S.me.isMod && unrated(id).length ? `<div class="acts add">${btn('rate-for', 'Puan ekle', '', `data-id="${esc(id)}"`)}</div>` : ''}<ul class="rows">${soon.map(x => votedFilm(x, open(x.f) ? 'Yorumlaması sürüyor' : 'Yorumlama başlayana kadar yalnızca sen görürsün')).join('')}${v.map(x => editVote(id, x)).join('')}</ul>` : ''}</main>`;
 }
 function viewProfile(id = S.me.id) {
   const m = S.members.find(m => m.id === id), own = id === S.me.id, link = `<a class="back" href="#grup">${icon('geri')}Grup</a>`;
@@ -345,7 +369,7 @@ function viewProfile(id = S.me.id) {
   const best = v.reduce((a, x) => !a || x.r.score > a.r.score ? x : a, null), n = starsOf(id);
   return `${head(own ? 'Profilin' : 'Profil', own ? '' : link)}<main>
     ${ticket(`${avatar(m)}<div><h2 class="xl">${esc(m.name)}</h2><p>${m.isMod ? 'Başkan' : m.active ? 'Üye' : 'Pasif üye'}</p>${best ? `<p>En yüksek puanı: ${esc(best.f.title)}</p>` : ''}</div>`,
-      stats([['Puanladığı', `${v.length} film`], ['Ortalaması', v.length ? avg(v.reduce((t, x) => t + x.r.score, 0) / v.length) : '–'], ['Topladığı', `${n} yıldız`]]), 'who-is')}
+      stats([['Film', ratedCount(id)], ['Yıldız', n]]), 'who-is')}
     ${secret ? `<section><h2>Bu hafta</h2><ul class="rows">${votedFilm({ f: cur, r: secret }, open(cur) ? 'Yorumlaması sürüyor' : 'Yorumlama başlayana kadar yalnızca sen görürsün')}</ul></section>` : ''}
     <section><div class="sec"><h2>${own ? 'İzlediklerin' : 'İzledikleri'}</h2>${addVote(id)}</div>${v.length ? `<ul class="rows">${v.slice(0, RECENT).map(x => editVote(id, x)).join('')}</ul>${v.length > RECENT ? btn('seen', 'Tümünü gör', 'all', `data-id="${esc(id)}"`) : ''}` : `<p class="sub">${own ? 'Puan verdiğin filmler, sonuçları açılınca burada birikir.' : 'Sonuçları açılan bir filme henüz puan vermedi.'}</p>`}</section>
     ${own ? `<section><h2>Hesabın</h2><ul class="rows">${[['name-form', 'Adını değiştir'], ['bg-form', 'Arka plan rengini değiştir']].map(([k, t]) => `<li><button type="button" data-act="${k}"><span class="t">${t}</span>${icon('ileri')}</button></li>`).join('')}${pushRow()}<li><button type="button" data-act="logout"><span class="t">Çıkış yap</span>${icon('ileri')}</button></li></ul>${VERSION ? `<p class="hint">Sürüm ${VERSION}</p>` : ''}</section>` : S.me.isMod && !(m.isMod && m.active) ? btn('member', 'Üyeyi yönet', '', `data-id="${esc(id)}"`) : ''}</main>`;
@@ -624,6 +648,7 @@ function render() {
   paint((id && key === 'film' ? viewFilm(id) : routes[key](id)), tab);
   const next = S.films.flatMap(f => [f.startAt, f.endAt, f.rateAt, f.closeAt]).map(t => t && +new Date(t)).filter(t => t > now());
   revealAt = next.length ? Math.min(...next) : null;
+  grow($('#comment'));   // geri alınmış uzun yorum formda bütünüyle görünsün
   if (moved) { scrollTo(0, toTop === location.hash ? 0 : spots.get(location.hash) || 0); lastRoute = location.hash; toTop = ''; }
 }
 
@@ -762,9 +787,10 @@ const acts = {
   nudge: dir => { const s = $('#score'); dir > 0 ? s.stepUp() : s.stepDown(); pickScore(); keepDraft(); },
   unrate: async id => {
     const old = mine(S.films.find(f => f.id === id));
-    await store.deleteRating(id);
     if (old) draft = { filmId: id, score: old.score, comment: old.comment };   // puan ve yorum formda hazır durur
-    await refresh(); $('.rate')?.scrollIntoView({ block: 'center' }); toast('Puanın geri alındı.');
+    const gone = writeRating(id, null);
+    $('.rate')?.scrollIntoView({ block: 'center' });
+    if (await gone) toast('Puanın geri alındı.');
   },
   push: togglePush,
   'push-later': () => { localStorage.setItem(PUSH_LATER, '1'); render(); },
@@ -782,9 +808,13 @@ const acts = {
   'rate-for': rateSheet,
   'past-open': async () => { const on = !S.pastOpen; await store.setPastOpen(on); await done(on ? 'Geçmiş filmler puanlamaya açıldı.' : 'Geçmiş filmler puanlamaya kapandı.'); },
   comment: key => { const [film, id] = key.split('/'); commentSheet(S.films.find(f => f.id === film), id); },
-  'news-form': () => openSheet('Duyuru yaz', `<form data-form="news"><label for="f-text">Duyuru</label><textarea id="f-text" name="text" rows="4" required maxlength="1000"></textarea><button class="main">Yayınla</button></form>`),
+  'news-form': () => openSheet('Duyuru yaz', `<form data-form="news"><label for="f-text">Duyuru</label><textarea id="f-text" name="text" rows="4" required maxlength="1000"></textarea><label class="check"><input type="checkbox" name="push"> Bildirim olarak da gönder</label><button class="main">Yayınla</button></form>`),
   'rules-form': () => openSheet('Grup kuralları', `<form data-form="rules"><label for="f-text">Her satıra bir kural yaz</label><textarea id="f-text" name="text" rows="8" maxlength="3000">${esc(S.rules || '')}</textarea><button class="main">Kaydet</button></form>`),
-  'push-form': () => openSheet('Bildirim gönder', `<form data-form="push"><label for="f-memberId">Kime?</label><select id="f-memberId" name="memberId"><option value="">Herkese</option>${active().map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select><label for="f-text">Mesaj</label><textarea id="f-text" name="text" rows="3" required maxlength="180"></textarea><p class="hint left">Bildirimi açık olanların telefonuna bir dakika içinde gider, uygulamada görünmez. Uygulamada da kalsın istersen duyuru yaz, onun bildirimi kendiliğinden gider.</p><button class="main">Gönder</button></form>`),
+  'push-form': () => openSheet('Bildirim gönder', `<form data-form="push"><label for="f-to">Kime?</label><select id="f-to" name="to"><option value="">Herkese</option><option value="some">Seçtiğim üyelere</option></select>
+    <fieldset class="picks" hidden><legend>Üyeleri seç</legend>${active().sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(m => `<label class="check"><input type="checkbox" name="who" value="${esc(m.id)}">${avatar(m)}<span>${esc(m.name)}</span></label>`).join('')}</fieldset>
+    ${field('title', 'Başlık <small>(isteğe bağlı)</small>', 'maxlength="40" autocomplete="off"')}
+    <label for="f-text">Mesaj</label><textarea id="f-text" name="text" rows="4" required maxlength="240"></textarea>
+    <p class="hint left">Bildirimi açık olanlara bir dakika içinde gider, uygulamada görünmez. Uzun mesajın sonu, bildirim açılınca okunur; önemli kısmı başa yaz.</p><button class="main">Gönder</button></form>`),
   'del-news': id => ask('Duyuru silinsin mi?', 'Duyuru herkesin ekranından kalkar.', 'Duyuruyu sil', async () => { await store.deleteNews(id); await done('Duyuru silindi.'); }),
   'name-form': () => openSheet('Adını değiştir', `<form data-form="rename">${nameField(S.me.name)}<p class="hint">Harfler küçük yazılır. Yeni adın giriş bilgin de olur, bir dahaki girişte onu yazarsın.</p><button class="main">Kaydet</button></form>`),
   'bg-form': () => { bgPick = S.me.bg; openSheet('Arka plan rengi', `<form data-form="bg">${colorPicker()}<button class="main">Kaydet</button></form>`); },
@@ -858,13 +888,12 @@ const forms = {
   add: async d => { await store.addMember(cleanName(d.name)); await done('Üye eklendi.'); },
   rating: async (d, el) => {
     if (!$('#score').dataset.set) throw Error('Önce puanını seç.');
-    await planJob;
-    const before = Math.max(seenCount(), S.me.filmTop || 0);   // puanını geri alıp yeniden verince kutlama tekrarlanmaz
-    await store.saveRating(el.dataset.film, +d.score, d.comment); draft = null;
-    closeSheet(); await refresh();
-    const stop = stopBetween(before, seenCount()), card = $('.rated');
+    const film = el.dataset.film, before = Math.max(seenCount(), S.me.filmTop || 0);   // puanını geri alıp yeniden verince kutlama tekrarlanmaz
+    draft = null; closeSheet();
+    const saved = writeRating(film, { score: +d.score, comment: d.comment.trim() }), stop = stopBetween(before, seenCount()), card = $('.rated');
     if (card) { card.classList.add('fresh'); card.scrollIntoView({ block: 'center' }); }
-    if (stop) reel(stop, el.dataset.film).then(() => toast('Puanın kaydedildi.')); else toast('Puanın kaydedildi.');
+    if (stop) await reel(stop, film);
+    if (await saved) toast('Puanın kaydedildi.');
   },
   film: async (d, el) => {
     const { old, data } = await filmData(d, el);
@@ -897,12 +926,14 @@ const forms = {
   },
   unstar: async d => { await store.removeStar(d.memberId, d.reason); await done(`${name(d.memberId)}: bir yıldız silindi.`); },
   rules: async d => { await store.setRules(d.text); await done('Grup kuralları kaydedildi.'); },
-  push: async d => {
-    const n = await store.sendPush(d.memberId, d.text);
-    if (!n) throw Error(d.memberId ? 'Bu üyenin bildirimleri kapalı, gönderilmedi.' : 'Bildirimi açık üye yok, gönderilmedi.');
-    closeSheet(); toast(store.isDemo ? 'Deneme sürümünde bildirim gerçekten gitmez.' : `Bildirim ${n} kişiye gidiyor.`);
+  push: async (d, el) => {
+    const who = d.to ? [...el.querySelectorAll('[name=who]:checked')].map(i => i.value) : null;
+    if (who && !who.length) throw Error('En az bir üye seç.');
+    const n = await store.sendPush(who, d.title, d.text), off = who ? who.length - n : 0;
+    if (!n) throw Error(who ? 'Seçtiklerinin bildirimleri kapalı, gönderilmedi.' : 'Bildirimi açık üye yok, gönderilmedi.');
+    closeSheet(); toast(store.isDemo ? 'Deneme sürümünde bildirim gerçekten gitmez.' : `Bildirim ${n} kişiye gidiyor.${off ? ` ${off} kişinin bildirimleri kapalı.` : ''}`);
   },
-  news: async d => { await store.addNews(d.text); await refresh(); offerShare('Duyuru yayınlandı', `📣 ${d.text}`); },
+  news: async d => { await store.addNews(d.text, !!d.push); await refresh(); offerShare('Duyuru yayınlandı', `📣 ${d.text}`); },
 };
 
 document.addEventListener('click', async e => {
@@ -911,6 +942,7 @@ document.addEventListener('click', async e => {
   try { await acts[b.dataset.act](b.dataset.id); } catch (err) { toast(err.message); }
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'f-to') e.target.form.querySelector('.picks').hidden = !e.target.value;
   if (!e.target.matches('.give input')) return;
   const n = +e.target.value, f = e.target.form;
   f.querySelector('.give output').textContent = `${n} yıldız`; f.querySelector('.main').textContent = n > 1 ? `${n} yıldız ver` : 'Yıldızı ver';
@@ -933,7 +965,13 @@ const keepDraft = () => {
   const el = document.querySelector('[data-form=rating]');
   draft = { filmId: el.dataset.film, score: $('#score').dataset.set ? +$('#score').value : null, comment: $('#comment').value };
 };
+// Yorum alanı yazdıkça uzar; ekranın yarısını geçince kendi içinde kayar.
+function grow(t) {
+  if (!t) return;
+  const y = scrollY; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight + 3, innerHeight / 2)}px`; scrollTo(0, y);
+}
 document.addEventListener('input', e => {
+  if (e.target.name === 'comment') grow(e.target);
   if (e.target.id === 'score') pickScore();
   if (e.target.id === 'f-search') searchSoon(e.target.value);
   if (e.target.id === 'find') { query = e.target.value; listAgain(); }

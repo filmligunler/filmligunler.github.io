@@ -134,11 +134,11 @@ export const store = {
   async saveRating(filmId, score, comment) {
     const u = user(), f = film(filmId);
     if (!canRate(f, currentFilm())) fail('Bu filmin puanlaması kapandı.');
-    if (!revealed(f) && !db.plans?.some(p => p.filmId === filmId && p.memberId === u.id && p.choice === 'yes')) fail('Puan vermek için önce "İzleyeceğim" seçeneğine dokun.');
+    if (!revealed(f) && !db.plans?.some(p => p.filmId === filmId && p.memberId === u.id && ['yes', 'seen'].includes(p.choice))) fail('Puan vermek için önce "İzleyeceğim" ya da "İzledim" seçeneğine dokun.');
     checkScore(score);
     const old = db.ratings.find(r => r.filmId === filmId && r.memberId === u.id);
     if (old && shared(f)) fail('Puanlar açıldı, puanın artık değiştirilemez.');
-    comment = comment.trim().slice(0, 1000);
+    comment = comment.trim().slice(0, 5000);
     if (old) Object.assign(old, { score, comment });
     else db.ratings.push({ filmId, memberId: u.id, score, comment });
     u.filmTop = topOf(u);
@@ -155,6 +155,7 @@ export const store = {
   async setPlan(filmId, choice, seat) {
     const u = user(), mine = p => p.filmId === filmId && p.memberId === u.id;
     if (revealed(film(filmId))) fail('Bu filmin haftası bitti.');
+    if (db.ratings.some(mine)) fail('Bu filme puan verdin, işaretin değişmez.');
     const old = (db.plans || []).find(mine), others = (db.plans || []).filter(p => !mine(p)), taken = others.filter(p => p.filmId === filmId && p.choice === 'yes').map(p => p.seat);
     if (choice === 'yes') {
       seat ??= old?.seat;
@@ -170,7 +171,7 @@ export const store = {
     mod(); member(memberId); checkScore(score);
     if (!revealed(film(filmId))) fail('Yalnızca geçmişteki filmlerin puanı düzenlenebilir.');
     const old = db.ratings.find(r => r.filmId === filmId && r.memberId === memberId);
-    comment = comment.trim().slice(0, 1000);
+    comment = comment.trim().slice(0, 5000);
     if (old) Object.assign(old, { score, comment }); else db.ratings.push({ filmId, memberId, score, comment });
     save();
   },
@@ -234,7 +235,7 @@ export const store = {
     db.news.push({ id: id(), text: text.trim(), at: new Date().toISOString() }); save();
   },
   async setRules(text) { mod(); db.rules = text.trim(); save(); },
-  async sendPush(mid, text) { mod(); if (!text.trim()) fail('Bildirim metnini yaz.'); return mid ? 1 : db.members.filter(m => m.active).length; },
+  async sendPush(ids, title, text) { mod(); if (!text.trim()) fail('Bildirim metnini yaz.'); return ids ? ids.length : db.members.filter(m => m.active).length; },
   async deleteNews(nid) { mod(); db.news = db.news.filter(n => n.id !== nid); save(); },
 
   async removeMember(mid) {
