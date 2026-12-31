@@ -66,6 +66,7 @@ function readInvite() {
 const btn = (act, label, cls = '', data = '') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const empty = (title, text) => `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
 const head = (title, extra = '') => `<div class="awn" aria-hidden="true"></div><header>${extra}<h1>${title}</h1></header>`;
+const RELEASE = '1.0.0';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
 const VERSION = new URL(import.meta.url).searchParams.get('v');   // index.html içindeki app.js?v=...
 const back = `<a class="back" href="#arsiv">${icon('geri')}Arşiv</a>`;
 const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
@@ -368,12 +369,13 @@ function viewProfile(id = S.me.id) {
   if (!m) return `${head('Üye bulunamadı', link)}<main></main>`;
   const v = votesOf(id), cur = current(), secret = own && cur && mine(cur);
   const best = v.reduce((a, x) => !a || x.r.score > a.r.score ? x : a, null), n = starsOf(id);
+  const all = S.ratings.filter(r => r.memberId === id);   // başkasının gizli puanı buraya hiç gelmez, kendininki gelir
   return `${head(own ? 'Profilin' : 'Profil', own ? '' : link)}<main>
     ${ticket(`${avatar(m)}<div><h2 class="xl">${esc(m.name)}</h2><p>${m.isMod ? 'Başkan' : m.active ? 'Üye' : 'Pasif üye'}</p>${best ? `<p>En yüksek puanı: ${esc(best.f.title)}</p>` : ''}</div>`,
-      stats([['Film', ratedCount(id)], ['Yıldız', n]]), 'who-is')}
+      stats([['Film', ratedCount(id)], ['Ortalaması', all.length ? avg(all.reduce((t, r) => t + r.score, 0) / all.length) : '–'], ['Yıldız', n]]), 'who-is')}
     ${secret ? `<section><h2>Bu hafta</h2><ul class="rows">${votedFilm({ f: cur, r: secret }, open(cur) ? 'Yorumlaması sürüyor' : 'Yorumlama başlayana kadar yalnızca sen görürsün')}</ul></section>` : ''}
     <section><div class="sec"><h2>${own ? 'İzlediklerin' : 'İzledikleri'}</h2>${addVote(id)}</div>${v.length ? `<ul class="rows">${v.slice(0, RECENT).map(x => editVote(id, x)).join('')}</ul>${v.length > RECENT ? btn('seen', 'Tümünü gör', 'all', `data-id="${esc(id)}"`) : ''}` : `<p class="sub">${own ? 'Puan verdiğin filmler, sonuçları açılınca burada birikir.' : 'Sonuçları açılan bir filme henüz puan vermedi.'}</p>`}</section>
-    ${own ? `<section><h2>Hesabın</h2><ul class="rows">${[['name-form', 'Adını değiştir'], ['bg-form', 'Arka plan rengini değiştir']].map(([k, t]) => `<li><button type="button" data-act="${k}"><span class="t">${t}</span>${icon('ileri')}</button></li>`).join('')}${pushRow()}<li><button type="button" data-act="logout"><span class="t">Çıkış yap</span>${icon('ileri')}</button></li></ul>${VERSION ? `<p class="hint">Sürüm ${VERSION}</p>` : ''}</section>` : S.me.isMod && !(m.isMod && m.active) ? btn('member', 'Üyeyi yönet', '', `data-id="${esc(id)}"`) : ''}</main>`;
+    ${own ? `<section><h2>Hesabın</h2><ul class="rows">${[['name-form', 'Adını değiştir'], ['bg-form', 'Arka plan rengini değiştir']].map(([k, t]) => `<li><button type="button" data-act="${k}"><span class="t">${t}</span>${icon('ileri')}</button></li>`).join('')}${pushRow()}<li><button type="button" data-act="logout"><span class="t">Çıkış yap</span>${icon('ileri')}</button></li></ul><p class="hint">Sürüm ${RELEASE}</p></section>` : S.me.isMod && !(m.isMod && m.active) ? btn('member', 'Üyeyi yönet', '', `data-id="${esc(id)}"`) : ''}</main>`;
 }
 
 const row = (act, title, sub = '', id = '', lead = '') => `<li><button type="button" data-act="${act}" data-id="${esc(id)}">${lead}<span class="t"><strong>${title}</strong>${sub ? `<small>${sub}</small>` : ''}</span>${icon('ileri')}</button></li>`;
@@ -583,6 +585,8 @@ function paint(html, tab) {
 }
 // Gişe her üyeye bir kez açılır (yeni üyeye girişte, eskilere ilk açılışta). Telefonda hareket azaltılmışsa hiç oynamaz.
 let asNew = false;          // gösterim: ilk giriş temsili oynarken renk ekranı çıkar, seçilen renk kaydedilmez
+// iPhone'da açılış görseli ilk anları örter; tente onun arkasında inip bitmesin diye uygulama açılalı en az bu kadar olunca iner (ms).
+const SPLASH = 1000;
 let opening = true;         // uygulama yeni açıldı ya da yeni giriş yapıldı
 const onFilm = () => ['', '#film'].includes(location.hash) && !$('.welcome');
 function intro() {
@@ -591,7 +595,7 @@ function intro() {
   if (justOpened) starAt = performance.now() + (onFilm() ? 1300 : 500);   // yıldız, sayfa yerleşince kalkar
   const key = `filmligunler-perde3:${S?.me.id}`;
   if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  if (localStorage.getItem(key)) { if (justOpened && !updated && onFilm()) enterFilm(); return; }
+  if (localStorage.getItem(key)) { if (justOpened && !updated && onFilm()) enterFilm({ late: navigator.standalone ? Math.max(0, SPLASH - performance.now()) : 0 }); return; }
   localStorage.setItem(key, '1');
   // Gişede İlayda durur; çizimi veritabanından gelir, bulunamazsa çizimi olan başka bir başkan.
   const mods = S.members.filter(m => m.isMod && m.active && m.img), seller = mods.find(m => m.name.startsWith('ilayda ')) || mods[0];
@@ -1062,7 +1066,11 @@ document.addEventListener('keydown', e => {
 // Uzun film formu yanlışlıkla dışarı dokununca kapanıp yazılanları silmesin.
 sheet.addEventListener('click', e => { if (e.target === sheet && !sheet.querySelector('#f-title,#f-comment')) closeSheet(); });
 addEventListener('hashchange', render);
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (S && !sheet.open && !draft) render(); });
+addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); installEvent = e;
+  // Yeniden çizmek açılış animasyonunu keser; ekran yerleşince eklenir.
+  setTimeout(() => { if (S && !sheet.open && !draft && !document.activeElement?.matches('input,textarea,select')) render(); }, 2500);
+});
 
 setInterval(() => {
   if (!revealAt) return;

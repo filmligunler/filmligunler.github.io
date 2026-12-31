@@ -10,13 +10,14 @@ const still = () => document.hidden || matchMedia('(prefers-reduced-motion: redu
 const spring = 'cubic-bezier(.3,1.6,.5,1)', up = { opacity: 0, translate: '0 28px' }, pop = { opacity: 0, scale: '.3' };
 // Öğe verilen hâlden kendi yerine gelir; bitince geride stil kalmaz, dokunmayı engellemez.
 const put = (el, from, delay = 0, duration = 460, easing = 'cubic-bezier(.2,.8,.3,1)') => el?.animate([from, { opacity: 1, translate: '0 0', scale: '1' }], { duration, delay, easing, fill: 'backwards' });
-const drop = app => { put(app.querySelector('.awn'), { opacity: 1, translate: '0 -115%' }, 0, 620); };
+const drop = (app, wait = 0) => { put(app.querySelector('.awn'), { opacity: 1, translate: '0 -115%' }, wait, 620); };
 
 // Film ekranının açılışı: tente iner, haftanın bileti bütün hâlinde gelir, koltuklar sırayla belirir, alt bar yükselir.
-export function enterFilm({ awning = true, wait = 0, bar = wait + 460 } = {}) {
+// late: tente bu kadar sonra iner (ms), geri kalanı beklemez.
+export function enterFilm({ awning = true, wait = 0, bar = wait + 460, late = 0 } = {}) {
   if (still()) return;
   const app = document.querySelector('#app'), first = app.querySelector('main')?.firstElementChild;
-  if (awning) drop(app);
+  if (awning) drop(app, late);
   const at = wait + (awning ? 200 : 0);
   put(app.querySelector('header'), { opacity: 0, translate: '0 -16px' }, at);
   let t = at + 120;
