@@ -66,7 +66,7 @@ function readInvite() {
 const btn = (act, label, cls = '', data = '') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const empty = (title, text) => `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
 const head = (title, extra = '') => `<div class="awn" aria-hidden="true"></div><header>${extra}<h1>${title}</h1></header>`;
-const RELEASE = '1.0.0';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
+const RELEASE = '1.0.1';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
 const VERSION = new URL(import.meta.url).searchParams.get('v');   // index.html içindeki app.js?v=...
 const back = `<a class="back" href="#arsiv">${icon('geri')}Arşiv</a>`;
 const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
@@ -585,8 +585,6 @@ function paint(html, tab) {
 }
 // Gişe her üyeye bir kez açılır (yeni üyeye girişte, eskilere ilk açılışta). Telefonda hareket azaltılmışsa hiç oynamaz.
 let asNew = false;          // gösterim: ilk giriş temsili oynarken renk ekranı çıkar, seçilen renk kaydedilmez
-// iPhone'da açılış görseli ilk anları örter; tente onun arkasında inip bitmesin diye uygulama açılalı en az bu kadar olunca iner (ms).
-const SPLASH = 1000;
 let opening = true;         // uygulama yeni açıldı ya da yeni giriş yapıldı
 const onFilm = () => ['', '#film'].includes(location.hash) && !$('.welcome');
 function intro() {
@@ -595,7 +593,7 @@ function intro() {
   if (justOpened) starAt = performance.now() + (onFilm() ? 1300 : 500);   // yıldız, sayfa yerleşince kalkar
   const key = `filmligunler-perde3:${S?.me.id}`;
   if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  if (localStorage.getItem(key)) { if (justOpened && !updated && onFilm()) enterFilm({ late: navigator.standalone ? Math.max(0, SPLASH - performance.now()) : 0 }); return; }
+  if (localStorage.getItem(key)) { if (justOpened && !updated && onFilm()) enterFilm({ awning: false }); return; }   // tente açılışta yerinde durur
   localStorage.setItem(key, '1');
   // Gişede İlayda durur; çizimi veritabanından gelir, bulunamazsa çizimi olan başka bir başkan.
   const mods = S.members.filter(m => m.isMod && m.active && m.img), seller = mods.find(m => m.name.startsWith('ilayda ')) || mods[0];
