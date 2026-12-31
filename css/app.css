@@ -1,7 +1,7 @@
 /* Krem zemin, soluk pembe biletler, kırmızı tente. Yazılar ince ve yuvarlak (Quicksand). */
 :root{color-scheme:light;--cream:#fff6ea;--pink:#fde1e3;--rose:#e3a9b2;--red:#cf3a48;--wine:#b72f3d;--ink:#642733;--dim:#875059;--g:max(20px,env(safe-area-inset-left),calc(50vw - 230px))}
 *{box-sizing:border-box;min-width:0}
-html{overscroll-behavior-y:contain;overflow-x:clip;touch-action:pan-y pinch-zoom;background:var(--cream);-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+html{overscroll-behavior-y:none;overflow-x:clip;touch-action:pan-y pinch-zoom;background:var(--cream);-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--cream);color:var(--ink);font:500 16px/1.45 Quicksand,'Nunito',system-ui,sans-serif;overflow-x:clip;overflow-wrap:break-word}
 /* iPhone'da saat ve pilin arkası düz kırmızı kalsın */
 body::before{content:'';position:fixed;inset:0 0 auto;height:env(safe-area-inset-top);background:var(--red);z-index:6}
@@ -14,6 +14,8 @@ a{color:inherit;text-decoration:none}
 
 .awn{height:calc(58px + env(safe-area-inset-top));border-top:env(safe-area-inset-top) solid var(--red);filter:drop-shadow(0 2px 3px #64273338);
 background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 86 58'%3E%3Cpath d='M0 0h21.5v36.5A21.5 21.5 0 0 1 0 58zM86 0H64.5v36.5A21.5 21.5 0 0 0 86 58z' fill='%23fff6ea'/%3E%3Cpath d='M21.3 0h43.4v36.5a21.7 21.5 0 0 1-43.4 0z' fill='%23cf3a48'/%3E%3C/svg%3E") 50% 0/86px 58px repeat-x}
+/* ekran hızla en üste fırlatılınca sayfa esnerse tentenin üstünde boşluk değil kırmızı görünsün */
+.awn{position:relative}.awn::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:300px;margin-bottom:env(safe-area-inset-top);background:var(--red)}
 header{padding:18px var(--g) 0;position:relative}
 .back{display:inline-flex;align-items:center;min-height:44px;color:var(--wine);margin:-8px 0 0 -6px}
 main{padding:14px var(--g) calc(122px + env(safe-area-inset-bottom));display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
