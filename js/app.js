@@ -66,7 +66,7 @@ function readInvite() {
 const btn = (act, label, cls = '', data = '') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const empty = (title, text) => `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
 const head = (title, extra = '') => `<div class="awn" aria-hidden="true"></div><header>${extra}<h1>${title}</h1></header>`;
-const RELEASE = '1.0.1';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
+const RELEASE = '1.0.2';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
 const VERSION = new URL(import.meta.url).searchParams.get('v');   // index.html içindeki app.js?v=...
 const back = `<a class="back" href="#arsiv">${icon('geri')}Arşiv</a>`;
 const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
@@ -414,7 +414,7 @@ function viewManage() {
 const PUSH = 'filmligunler-bildirim', PUSH_LATER = 'filmligunler-bildirim-sonra';
 const canPush = !store.isDemo && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const pushOn = () => canPush && Notification.permission === 'granted' && localStorage.getItem(PUSH) === S.me.id;
-async function linkPush(test) {
+async function linkPush() {
   const key = await store.pushKey();
   if (!key) throw Error('Bildirimler henüz hazır değil, biraz sonra tekrar dene.');
   const { pushManager } = await navigator.serviceWorker.ready;
@@ -423,17 +423,17 @@ async function linkPush(test) {
   if (sub && !same) { await sub.unsubscribe(); sub = null; }
   try { sub ||= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
   catch (e) { console.error(e); throw Error('Bu tarayıcıda bildirim açılamadı.'); }
-  await store.pushOn(sub.toJSON(), test);
+  await store.pushOn(sub.toJSON());
 }
 async function togglePush() {
   if (pushOn()) { await store.pushOff(); localStorage.removeItem(PUSH); render(); return toast('Bildirimler kapandı.'); }
   // İzin sorusu dokunuşun hemen ardından gelmeli, yoksa iPhone göstermez.
   if (await Notification.requestPermission() !== 'granted') { render(); throw Error(`Bildirim izni kapalı. ${ios ? 'iPhone Ayarlar > Bildirimler > Filmligünler' : 'Telefon ayarlarında uygulamanın bildirimleri'} bölümünden izin ver.`); }
-  await linkPush(true);
-  localStorage.setItem(PUSH, S.me.id); render(); toast('Bildirimler açıldı. Bir dakika içinde deneme bildirimi gelir.');
+  await linkPush();
+  localStorage.setItem(PUSH, S.me.id); render(); toast('Bildirimler açıldı.');
 }
 // Abonelik adresi değişmiş ya da yeniden giriş yapılmış olabilir; her açılışta sessizce tazelenir.
-const renewPush = () => { if (S && pushOn()) linkPush(false).catch(() => {}); };
+const renewPush = () => { if (S && pushOn()) linkPush().catch(() => {}); };
 const pushRow = () => canPush ? `<li><button type="button" role="switch" aria-checked="${pushOn()}" data-act="push"><span class="t">Bildirimler<small>${pushOn() ? 'Haftanın filmi, duyurular ve yıldızların gelir.' : 'Kapalı'}</small></span><i class="sw"></i></button></li>`
   : ios && !standalone && !store.isDemo ? '<li class="still"><span class="t">Bildirimler<small>Önce uygulamayı ana ekrana ekle, oradan açınca bildirimleri açabilirsin.</small></span></li>' : '';
 const pushCard = () => canPush && Notification.permission === 'default' && !localStorage.getItem(PUSH_LATER)

@@ -123,7 +123,7 @@ export const store = {
   addMember: name => call('add_member', { p_name: name }),
   makeMod: id => call('make_mod', { p_member: id }),
   pushKey: () => rpc('push_key'),
-  pushOn: (sub, test) => call('push_on', { p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh, p_auth: sub.keys.auth, p_test: test }),
+  pushOn: sub => call('push_on', { p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh, p_auth: sub.keys.auth, p_test: false }),
   pushOff: () => call('push_off'),
   renewCode: () => call('renew_code'),
 };
