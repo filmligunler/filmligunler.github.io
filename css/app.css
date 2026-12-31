@@ -250,3 +250,13 @@ nav a[href="#yildiz"] .i{fill:var(--rose);color:var(--red)}
 .picks{border:0;margin:12px 0 0;padding:0;max-height:40vh;overflow-y:auto}.picks .av{width:36px;height:36px}
 .poll.fixed button:disabled{opacity:1;cursor:default}.poll.fixed .side:not(.on),.poll.fixed>button:disabled,.poll.fixed button.seat{opacity:.55}.poll .hint{margin:12px 0 0}
 .who-is .stats{grid-template-columns:1fr 1fr;text-align:center}
+
+/* istatistikler: tek renk, sayılar yazı renginde */
+.period{display:grid;gap:10px}.modes{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px;background:var(--pink);border-radius:26px}.modes button{padding:0 4px;background:none}.modes [aria-pressed=true]{background:var(--red);color:#fffaf3}
+.tiles{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}.tiles div{background:var(--pink);border-radius:22px;padding:14px 18px;display:grid;align-content:start}.tiles dt{font-size:14px;line-height:1.3;color:#7d3f4b}.tiles dd{margin:2px 0 0;font-size:25px;line-height:1.2;color:var(--ink)}.tiles small{font-size:13px;color:#7d3f4b}
+.cols{margin:0;background:var(--pink);border-radius:26px;padding:14px 12px 12px}.cols>div{display:flex;align-items:flex-end;height:168px}.cols button{flex:1;height:100%;min-height:0;padding:0;background:none;border-radius:8px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;color:var(--ink);box-shadow:none}
+.cols b{font-size:13px;line-height:1.5}.cols i{width:min(70%,30px);min-height:1px;background:var(--red);border-radius:4px 4px 0 0}.cols small{width:100%;border-top:1px solid var(--rose);padding-top:4px;font-size:13px;color:#7d3f4b;text-align:center}.cols figcaption{margin-top:8px;min-height:2.8em;font-size:14px;line-height:1.4;text-align:center;color:#7d3f4b;text-wrap:balance}
+.bars-h{display:grid;gap:12px}.bars-h li{display:grid;grid-template-columns:1fr auto;gap:3px 12px;align-items:baseline}.bars-h i{grid-column:1/-1;height:10px;min-width:4px;background:var(--red);border-radius:0 4px 4px 0}
+.who{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}.who th{font-weight:500;text-align:left;padding:0}.who thead th:first-child{width:42%;font-size:14px;color:var(--dim);padding-left:4px}.who thead button{width:100%;min-height:44px;padding:0;background:none;box-shadow:none;font-size:14px;color:var(--dim)}.who [aria-sort] button{color:var(--red);text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:2px}
+.who td{text-align:center;font-size:16px}.who tbody tr{border-top:1px solid var(--pink)}.who a{display:flex;align-items:center;gap:9px;min-height:54px;padding:5px 0;line-height:1.2}.who .av{width:34px;height:34px;font-size:15px}
+.stat .rows .n{flex:none}.stat .rows small{line-height:1.25}

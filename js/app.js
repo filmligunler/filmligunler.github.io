@@ -1,5 +1,6 @@
 import { enterFilm, guard, leaveWelcome, playIntro, playStar } from './acilis.js';
 import { MOST, playReel, stopBetween } from './serit.js';
+import { setStat, viewStats } from './istatistik.js';
 import { CONFIG } from './config.js';
 import { store } from './store.js';
 import { esc, num, avg, day, clock, when, weekday, localInput, icon, poster, shrink, cleanName, warmPosters } from './ui.js';
@@ -389,6 +390,7 @@ function viewManage() {
   const passive = S.members.filter(m => !m.active).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
   return `${head('Yönet')}<main>
     <div class="acts big3">${btn('film-form', 'Film ekle', 'main')}${btn('star-form', 'Yıldız ver')}${active().some(m => starsOf(m.id)) ? btn('unstar-form', 'Yıldız sil') : ''}${btn('news-form', 'Duyuru yaz')}${btn('push-form', 'Bildirim gönder')}</div>
+    <ul class="rows"><li><a href="#istatistik"><span class="t"><strong>İstatistikler</strong><small>Filmler, puanlar ve üyeler, istediğin döneme göre</small></span>${icon('ileri')}</a></li></ul>
     ${previews()}
     <section><div class="sec"><h2>Bu hafta</h2>${cur ? btn('film-form', 'Filmi düzenle', 'quiet', `data-id="${cur.id}"`) : ''}</div>
       ${cur ? `${ticket(`<div class="arch small">${poster(cur, 'mini')}</div><div><h2>${esc(cur.title)}</h2><p>${talkDay(cur) === UNKNOWN ? 'Yorumlama günü belli değil' : talkDay(cur)}</p>${dayOf(cur) ? `<p>${timed(cur) ? hours(cur) : 'Saati belli değil'}</p>` : ''}</div>`,
@@ -458,7 +460,7 @@ const field = (id, label, attrs = '', value = '') => `<label for="f-${id}">${lab
 const nameField = (value = '') => field('name', 'Ad soyad', 'required maxlength="25" class="low" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"', value);
 
 /* ---------- çizim ---------- */
-const routes = { film: viewHome, arsiv: viewArchive, yildiz: viewStars, grup: viewGroup, profil: viewProfile, izlenen: viewSeen, yonet: viewManage };
+const routes = { film: viewHome, arsiv: viewArchive, yildiz: viewStars, grup: viewGroup, profil: viewProfile, izlenen: viewSeen, yonet: viewManage, istatistik: () => S.me.isMod ? viewStats({ S, isOpen: open, dayOf, head, avatar }) : viewHome() };
 let lastRoute = null;
 // Geri dönülen sayfa kalınan yerden açılır; alttaki bölümlere ya da bir bağlantıya dokununca en üstten.
 const spots = new Map();
@@ -567,8 +569,8 @@ function swap(root, html) {
 }
 function paint(html, tab) {
   swap(app, html);
-  // Yönet düğmesi yalnızca başkanlarda; Yönet sayfasının kendisinde görünmez.
-  if (!tab || !S.me.isMod || tab === 'yonet') manage.remove(); else if (!manage.isConnected) app.after(manage);
+  // Yönet düğmesi yalnızca başkanlarda; Yönet ve istatistik sayfalarında görünmez.
+  if (!tab || !S.me.isMod || ['yonet', 'istatistik'].includes(tab)) manage.remove(); else if (!manage.isConnected) app.after(manage);
   if (!tab) return nav.remove();
   // Profil düğmesinde üyenin kendi çizimi durur; yalnızca değişince yenilenir.
   const face = avatar(self());
@@ -792,6 +794,9 @@ const acts = {
     $('.rate')?.scrollIntoView({ block: 'center' });
     if (await gone) toast('Puanın geri alındı.');
   },
+  'stat-mode': k => { setStat('mode', k); render(); },
+  'stat-sort': k => { setStat('sort', k); render(); },
+  'stat-tip': key => { const i = key.indexOf('|'); $('#' + key.slice(0, i)).textContent = key.slice(i + 1); },
   push: togglePush,
   'push-later': () => { localStorage.setItem(PUSH_LATER, '1'); render(); },
   install: async () => { const e = installEvent; installEvent = null; await e?.prompt(); render(); },
@@ -942,6 +947,7 @@ document.addEventListener('click', async e => {
   try { await acts[b.dataset.act](b.dataset.id); } catch (err) { toast(err.message); }
 });
 document.addEventListener('change', e => {
+  if (e.target.dataset.stat) { setStat(e.target.dataset.stat, e.target.value); render(); }
   if (e.target.id === 'f-to') e.target.form.querySelector('.picks').hidden = !e.target.value;
   if (!e.target.matches('.give input')) return;
   const n = +e.target.value, f = e.target.form;

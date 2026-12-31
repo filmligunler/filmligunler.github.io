@@ -90,6 +90,17 @@ function freeName(name, self) {
   if (db.members.some(m => m.active && m !== self && same(m.name, name))) fail('Bu isim kullanılıyor, başka bir isim yaz.');
   return name;
 }
+function crowded() {
+  const kinds = ['Dram', 'Komedi', 'Dram, Romantik', 'Gerilim, Gizem', 'Bilim-Kurgu', 'Animasyon, Aile', 'Suç, Dram'], makers = ['Nuri Bilge Ceylan', 'Agnès Varda', 'Hayao Miyazaki', 'Yılmaz Güney', 'Akira Kurosawa', 'Greta Gerwig', 'Bong Joon-ho', 'Metin Erksan', 'Alfred Hitchcock'];
+  const films = [], ratings = [], dice = n => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };   // hep aynı örnek çıksın
+  for (let i = 0; i < 110; i++) {
+    if (dice(i + .3) < .2) continue;
+    const id = `dolu${i}`, at = new Date(Date.now() - (120 - i + 5) * 7 * DAY), base = 5.5 + dice(i + .7) * 3.5;
+    films.push({ id, title: `Örnek film ${films.length + 1}`, year: 1955 + Math.floor(dice(i + .1) * 70), director: makers[Math.floor(dice(i + .2) * makers.length)], minutes: i % 9 ? 85 + Math.floor(dice(i + .4) * 70) : null, note: '', poster: '', genre: kinds[Math.floor(dice(i + .5) * kinds.length)], overview: '', imdbId: '', imdbRating: i % 5 ? Math.round((base + dice(i + .6) * 2 - 1) * 10) / 10 : null, startAt: null, rateAt: at.toISOString(), day: null, addedAt: at.toISOString(), old: true, canRate: false });
+    db.members.forEach((m, k) => { if (dice(i * 31 + k) > .35 + k * .03) ratings.push({ filmId: id, memberId: m.id, score: Math.min(10, Math.max(1, Math.round((base + (dice(i * 17 + k) - .5) * 3 + (k % 3 - 1) * .5) * 10) / 10)), comment: dice(i * 7 + k) > .7 ? 'Örnek yorum.' : '' }); });
+  }
+  return { films, ratings };
+}
 const topOf = u => Math.max(u.filmTop || 0, db.ratings.filter(r => r.memberId === u.id).length);   // kutlama tekrarlanmasın diye en yüksek sayı
 const film = fid => db.films.find(f => f.id === fid) || fail('Film bulunamadı.');
 const member = mid => db.members.find(m => m.id === mid) || fail('Üye bulunamadı.');
@@ -119,13 +130,15 @@ export const store = {
     const open = new Set(films.filter(shared).map(f => f.id));
     const rated = {};
     for (const r of db.ratings) (rated[r.filmId] ||= []).push(r.memberId);
+    const extra = new URLSearchParams(location.search).has('dolu') ? crowded() : null;   // ?ornek&dolu: istatistikler için üç yıllık örnek arşiv, kaydedilmez
+    if (extra) { films.unshift(...extra.films); for (const f of extra.films) { open.add(f.id); rated[f.id] = extra.ratings.filter(r => r.filmId === f.id).map(r => r.memberId); } }
     return structuredClone({
       me: { id: u.id, name: u.name, isMod: u.isMod, bg: u.bg, starSeen: u.starSeen, filmTop: topOf(u) }, rules: db.rules || '',
       inviteCode: u.isMod ? db.inviteCode : null,
       members: db.members.map(({ art, ...m }) => ({ ...m, img: artUrl(art) })),
       pastOpen: u.isMod ? db.pastOpen !== false : null,
       films: films.map(f => ({ ...f, canRate: canRate(f, current), closeAt: u.isMod ? f.closeAt : null })), current: current?.id || null,
-      ratings: db.ratings.filter(r => open.has(r.filmId) || r.memberId === u.id),
+      ratings: [...(extra?.ratings || []), ...db.ratings.filter(r => open.has(r.filmId) || r.memberId === u.id)],
       plans: (db.plans || []).filter(p => p.choice && next.some(f => f.id === p.filmId)),
       rated, stars: db.stars, news: db.news,
     });
