@@ -136,7 +136,11 @@ export function playIntro({ name, face, seller }) {
       if (box) { el.style.setProperty('--fit', box.width / 210); el.style.setProperty(spot ? '--x' : '--tx', `${box.left + box.width / 2}px`); el.style.setProperty(spot ? '--y' : '--ty', `${box.top + box.height / 2}px`); }
       el.querySelector('.bubble').innerHTML = '<b>İyi seyirler!</b>';
       el.classList.add('open'); el.classList.toggle('fly', !spot);
-      setTimeout(() => { page.classList.replace('opening', 'landing'); arrive(app, !!spot); }, ARRIVE);
+      // Büyüyen gişe, örtü ekranı kapladığı an sayfadan kaldırılır, örtü de ancak ondan sonra kalkar: yalnızca gizlemek
+      // telefonda yetmiyor, büyük logo sayfanın arkasında bir süre daha görünüyordu.
+      const street = el.querySelector('.street'), cover = el.querySelector('.cover');
+      cover.addEventListener('animationend', e => { if (e.animationName === 'in-dark') street.remove(); });
+      setTimeout(() => { street.remove(); cover.remove(); page.classList.replace('opening', 'landing'); arrive(app, !!spot); }, ARRIVE);
       setTimeout(() => { page.classList.remove('opening', 'landing'); release(); el.remove(); done(); }, END);
     };
     const release = hold(el, open);
