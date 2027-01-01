@@ -210,20 +210,21 @@ begin
 end $$;
 
 -- Sıra: zamanı belli filmler tarihine göre; belli olmayan, kendisinden sonra eklenen ilk tarihli filmin önünde, yoksa en sonda.
-create or replace function fg.film_time(f fg.films) returns timestamptz language sql stable set search_path = '' as
-$$ select coalesce(f.rate_at, (f.day + 1)::timestamp at time zone 'Europe/Istanbul') $$;
-create or replace function fg.film_order(f fg.films) returns timestamptz language sql stable set search_path = '' as
-$$ select coalesce(fg.film_time(f), (select min(fg.film_time(x)) from fg.films x where (x.rate_at is null or x.rate_at > now()) and x.added_at > f.added_at), 'infinity') $$;
+-- Bu fonksiyonlara satırın tamamı (fg.films) verilmez: satırla birlikte afişi de okunur, açılış ağırlaşıp süre aşımına (57014) düşer.
+create or replace function fg.film_time(rate_at timestamptz, day date) returns timestamptz language sql stable set search_path = '' as
+$$ select coalesce(rate_at, (day + 1)::timestamp at time zone 'Europe/Istanbul') $$;
+create or replace function fg.film_order(p_rate_at timestamptz, p_day date, p_added_at timestamptz) returns timestamptz language sql stable set search_path = '' as
+$$ select coalesce(fg.film_time(p_rate_at, p_day), (select min(fg.film_time(x.rate_at, x.day)) from fg.films x where (x.rate_at is null or x.rate_at > now()) and x.added_at > p_added_at), 'infinity') $$;
 -- Haftanın filmi: yorumlaması süren film, yoksa sıradaki ilk film.
 create or replace function fg.current_film() returns uuid language sql stable set search_path = '' as
 $$ select f.id from fg.films f where f.rate_at is null or f.rate_at > now()
-   order by coalesce(f.start_at <= now() and f.rate_at > now(), false) desc, fg.film_order(f), fg.film_time(f) nulls first, f.added_at, f.id limit 1 $$;
+   order by coalesce(f.start_at <= now() and f.rate_at > now(), false) desc, fg.film_order(f.rate_at, f.day, f.added_at), fg.film_time(f.rate_at, f.day) nulls first, f.added_at, f.id limit 1 $$;
 
 -- Üyeler bu filme şu an puan verebilir mi? Haftanın filmi: puanlama bitişine kadar.
 -- Geçmişteki film: puanlama bitişi ilerideyse evet, değilse başkanın past_open ayarı belirler.
-create or replace function fg.can_rate(f fg.films, cur uuid) returns boolean language sql stable set search_path = '' as
-$$ select case when f.rate_at <= now() then coalesce(f.close_at > now(), false) or (select past_open from fg.settings)
-               when f.id = cur then f.close_at is null or f.close_at > now() else false end $$;
+create or replace function fg.can_rate(p_id uuid, p_rate_at timestamptz, p_close_at timestamptz, cur uuid) returns boolean language sql stable set search_path = '' as
+$$ select case when p_rate_at <= now() then coalesce(p_close_at > now(), false) or (select past_open from fg.settings)
+               when p_id = cur then p_close_at is null or p_close_at > now() else false end $$;
 
 /* ---------- uygulamanın çağırdığı fonksiyonlar ---------- */
 
@@ -278,8 +279,8 @@ begin
     'pastOpen', case when u.is_mod then (select past_open from fg.settings) end,
     'members', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'isMod', is_mod, 'active', active, 'bg', bg, 'artRev', case when art = '' then '' else left(fg.hash(art), 12) end)
                   || case when u.is_mod then jsonb_build_object('born', born, 'party', fg.party(m)) else '{}' end order by joined_at, id), '[]') from fg.members m),
-    'films', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'director', director, 'year', year, 'minutes', minutes, 'note', note, 'posterRev', poster_rev, 'genre', genre, 'overview', overview, 'imdbId', imdb_id, 'imdbRating', imdb_rating, 'startAt', start_at, 'rateAt', rate_at, 'endAt', end_at, 'day', day, 'old', old, 'openEnd', open_end, 'canRate', fg.can_rate(f, cur), 'closeAt', case when u.is_mod then close_at end)
-                order by coalesce(rate_at <= now(), false) desc, fg.film_order(f), fg.film_time(f) nulls first, added_at, id), '[]')
+    'films', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'director', director, 'year', year, 'minutes', minutes, 'note', note, 'posterRev', poster_rev, 'genre', genre, 'overview', overview, 'imdbId', imdb_id, 'imdbRating', imdb_rating, 'startAt', start_at, 'rateAt', rate_at, 'endAt', end_at, 'day', day, 'old', old, 'openEnd', open_end, 'canRate', fg.can_rate(f.id, f.rate_at, f.close_at, cur), 'closeAt', case when u.is_mod then close_at end)
+                order by coalesce(rate_at <= now(), false) desc, fg.film_order(f.rate_at, f.day, f.added_at), fg.film_time(f.rate_at, f.day) nulls first, added_at, id), '[]')
                 from fg.films f),
     'ratings', (select coalesce(jsonb_agg(jsonb_build_object('filmId', r.film_id, 'memberId', r.member_id, 'score', r.score, 'comment', r.comment) order by r.film_id, r.member_id), '[]')
                   from fg.ratings r join fg.films f on f.id = r.film_id where coalesce(f.start_at, f.rate_at) <= now() or r.member_id = u.id),
@@ -338,7 +339,7 @@ declare u fg.members := fg.me(p_token); f fg.films;
 begin
   select * into f from fg.films where id = p_film and (rate_at <= now() or id = fg.current_film());
   if f.id is null then raise exception 'Film bulunamadı.'; end if;
-  if not fg.can_rate(f, fg.current_film()) then raise exception 'Bu filmin puanlaması kapandı.'; end if;
+  if not fg.can_rate(f.id, f.rate_at, f.close_at, fg.current_film()) then raise exception 'Bu filmin puanlaması kapandı.'; end if;
   if (f.rate_at is null or f.rate_at > now()) and not exists (select 1 from fg.plans where film_id = f.id and member_id = u.id and choice in ('yes', 'seen')) then
     raise exception 'Puan vermek için önce "İzleyeceğim" ya da "İzledim" seçeneğine dokun.';
   end if;
@@ -359,7 +360,7 @@ begin
   select * into f from fg.films where id = p_film;
   if f.id is null then raise exception 'Film bulunamadı.'; end if;
   if coalesce(f.start_at, f.rate_at) <= now() then raise exception 'Puanlar açıldı, puanın artık geri alınamaz.'; end if;
-  if not fg.can_rate(f, fg.current_film()) then raise exception 'Bu filmin puanlaması kapandı.'; end if;
+  if not fg.can_rate(f.id, f.rate_at, f.close_at, fg.current_film()) then raise exception 'Bu filmin puanlaması kapandı.'; end if;
   delete from fg.ratings where film_id = f.id and member_id = u.id;
 end $$;
 
@@ -653,7 +654,7 @@ declare
 begin
   -- Yorumlaması başlamamış ilk film. Pazar akşamı yorumlanan film pazartesi sabahı hâlâ haftanın filmi görünebilir, o yüzden current_film değil.
   select x.* into f from fg.films x where (x.rate_at is null or x.rate_at > p_now) and (x.start_at is null or x.start_at > p_now)
-   order by fg.film_order(x), fg.film_time(x) nulls first, x.added_at, x.id limit 1;
+   order by fg.film_order(x.rate_at, x.day, x.added_at), fg.film_time(x.rate_at, x.day) nulls first, x.added_at, x.id limit 1;
   -- Haftada bir film duyurulur. Pazartesi 10.00'dan sonra eklenen hemen duyurulur; gelecek haftanın filmi (pazar eklenen ya da yorumlaması
   -- gelecek pazartesiden sonra olan) kendi pazartesisini bekler.
   if f.id is not null and f.told_at is null and not exists (select 1 from fg.films where told_at >= monday)
@@ -763,6 +764,11 @@ end $$;
 create or replace function public.fg_send_push(p_token text, p_member uuid, p_text text) returns int
 language plpgsql volatile security definer set search_path = '' as $$
 begin return public.fg_send_push(p_token, case when p_member is not null then array[p_member] end, '', p_text); end $$;
+
+-- Satırın tamamını alan eski biçimler.
+drop function if exists fg.film_order(fg.films);
+drop function if exists fg.film_time(fg.films);
+drop function if exists fg.can_rate(fg.films, uuid);
 
 -- Dakikada bir çalışan görev (aynı adla yeniden yazılınca kopyası oluşmaz).
 do $$

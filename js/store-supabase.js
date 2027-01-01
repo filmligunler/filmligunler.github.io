@@ -15,14 +15,15 @@ async function rpc(fn, args = {}) {
       headers: { apikey: CONFIG.supabaseKey, 'content-type': 'application/json' },
       body: JSON.stringify(args),
     });
-  } catch { throw Error('Bağlantı kurulamadı. İnternetini kontrol edip tekrar dene.'); }
+  } catch { throw Object.assign(Error('Bağlantı kurulamadı. İnternetini kontrol edip tekrar dene.'), { passing: true }); }
   const data = await res.json().catch(() => null);
   if (res.ok) { if (data?.error) throw Object.assign(Error(data.error), { badCode: data.badCode }); return data; }
   if (data?.code === 'P0001') throw Error(data.message);          // bizim yazdığımız, okunur hata
   if (data?.code === 'PGRST202') throw Error('Veritabanı henüz kurulmamış.');
   console.error(fn, res.status, data);
   // Kod, ekran görüntüsünden nedeni anlamak için: örn. 23514 films_director_check
-  throw Error(`Bir sorun oldu, biraz sonra tekrar dene. (Kod: ${[data?.code || res.status, data?.message?.match(/constraint "(\w+)"/)?.[1]].filter(Boolean).join(' ')})`);
+  // passing: sunucu o an yavaş ya da meşgul (57014: süre doldu); az sonra yeniden denemek çoğu zaman yeter.
+  throw Object.assign(Error(`Bir sorun oldu, biraz sonra tekrar dene. (Kod: ${[data?.code || res.status, data?.message?.match(/constraint "(\w+)"/)?.[1]].filter(Boolean).join(' ')})`), { passing: data?.code === '57014' || res.status >= 500 || res.status === 429 });
 }
 const call = (fn, args) => rpc(fn, { p_token: token(), ...args });
 const enter = r => localStorage.setItem(SESSION, r.token);

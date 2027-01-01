@@ -67,7 +67,7 @@ function readInvite() {
 const btn = (act, label, cls = '', data = '') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const empty = (title, text) => `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
 const head = (title, extra = '') => `<div class="awn" aria-hidden="true"></div><header>${extra}<h1>${title}</h1></header>`;
-const RELEASE = '1.1.3';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
+const RELEASE = '1.1.4';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
 const VERSION = new URL(import.meta.url).searchParams.get('v');   // index.html içindeki app.js?v=...
 const back = `<a class="back" href="#arsiv">${icon('geri')}Arşiv</a>`;
 const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
@@ -513,9 +513,23 @@ async function quiet(force) {
     S = next; shown = digest(next); render(); warmPosters(past());
   } catch { later(); }
 }
+// Geçici sorunda üye görmeden birkaç kez daha dener. Bu sürede logonun altında ya da düğmede denediği yazar.
+const AGAIN = 'Tekrar deneniyor…', PAUSES = [700, 1800, 3000], PATIENCE = 15000;
+let starting = false;
 async function start() {
-  try { await refresh(); }
-  catch (e) { app.innerHTML = `${head(CONFIG.groupName)}<main><div class="empty"><h3>Açılamadı</h3><p>${esc(e.message)}</p>${btn('retry', 'Tekrar dene', 'main')}</div></main>`; }
+  if (starting) return;
+  starting = true;
+  const b = app.querySelector('[data-act=retry]'), t0 = Date.now();
+  if (b) { b.disabled = true; b.textContent = AGAIN; }
+  try {
+    for (const pause of [...PAUSES, 0]) try { await refresh(); break; } catch (e) {
+      if (!e.passing || !pause || Date.now() - t0 > PATIENCE) throw e;
+      const splash = app.querySelector('.splash');
+      if (splash && !splash.querySelector('p')) splash.insertAdjacentHTML('beforeend', `<p role="status">${AGAIN}</p>`);
+      await new Promise(r => setTimeout(r, pause));
+    }
+  } catch (e) { app.innerHTML = `${head(CONFIG.groupName)}<main><div class="empty"><h3>Açılamadı</h3><p>${esc(e.message)}</p>${btn('retry', 'Tekrar dene', 'main')}</div></main>`; }
+  finally { starting = false; }
 }
 
 // Alt bar bir kez kurulur, sayfa değişince yalnızca seçili düğmesi değişir.
