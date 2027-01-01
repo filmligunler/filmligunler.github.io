@@ -66,7 +66,7 @@ function readInvite() {
 const btn = (act, label, cls = '', data = '') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const empty = (title, text) => `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
 const head = (title, extra = '') => `<div class="awn" aria-hidden="true"></div><header>${extra}<h1>${title}</h1></header>`;
-const RELEASE = '1.0.2';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
+const RELEASE = '1.0.3';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
 const VERSION = new URL(import.meta.url).searchParams.get('v');   // index.html içindeki app.js?v=...
 const back = `<a class="back" href="#arsiv">${icon('geri')}Arşiv</a>`;
 const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
@@ -115,9 +115,10 @@ const closing = f => f.closeAt ? `<p class="hint">Puanlama ${new Date(f.closeAt)
 const CHOICES = [['yes', 'İzleyeceğim'], ['no', 'İzlemeyeceğim'], ['seen', 'İzledim']];
 // İşaretleme sırasıyla gelir; sunucu öyle sıralar.
 const votersOf = (f, choice) => (S.plans || []).filter(p => p.filmId === f.id && p.choice === choice).map(p => active().find(m => m.id === p.memberId)).filter(Boolean);
-// Koltuklar en çok beşerli sıralara bölünür, uzun sıralar ortada: 13 kişi 4, 5, 4.
+// Koltuklar en çok beşerli sıralara bölünür, uzun sıralar ortada, sonra arkada: 13 kişi 4, 5, 4; 14 kişi 4, 5, 5.
+// Böylece 14. koltuk en sona eklenir, oturanların sıra ve koltuk numarası değişmez.
 function seatRows(n) {
-  const rows = Math.ceil(n / 5), base = Math.floor(n / rows), extra = n % rows, from = Math.floor((rows - extra) / 2);
+  const rows = Math.ceil(n / 5), base = Math.floor(n / rows), extra = n % rows, from = Math.ceil((rows - extra) / 2);
   return Array.from({ length: rows }, (_, i) => base + (i >= from && i < from + extra ? 1 : 0));
 }
 // Koltuk no → üye. Herkes seçtiği yerde; koltuğu olmayan ya da yeri kapılmış olan ilk boşa oturur.
