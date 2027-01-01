@@ -87,7 +87,7 @@ button.all{width:100%;margin-top:14px}.sub.mid{text-align:center}
 .comment{font-size:17px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
 .av{width:48px;height:48px;overflow:hidden;border-radius:50%;background:var(--pink);color:var(--wine);display:grid;place-items:center;flex:none;font-style:normal}
 .av img{width:100%;height:100%;display:block}
-.log li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--pink)}.log li>div{flex:1}
+.log li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--pink)}.log li>div{flex:1}.log strong{color:var(--red)}.log .less{color:var(--dim)}.log .hd{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.log .hd+p{margin-top:3px}
 .code{font-size:21px;color:var(--wine);user-select:all;-webkit-user-select:all}
 .poll{cursor:pointer}.poll button{color:var(--wine)}.hall{background:var(--pink);border-radius:26px;padding:20px 18px 16px;text-align:center;filter:drop-shadow(0 1px 2px #6427332e)}
 .screen{height:34px;margin:0 22px;display:grid;place-items:center;background:var(--cream);clip-path:polygon(0 0,100% 0,94% 100%,6% 100%);font-size:14px;color:#7d3f4b}
