@@ -67,7 +67,7 @@ function readInvite() {
 const btn = (act, label, cls = '', data = '') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const empty = (title, text) => `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
 const head = (title, extra = '') => `<div class="awn" aria-hidden="true"></div><header>${extra}<h1>${title}</h1></header>`;
-const RELEASE = '1.1.4';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
+const RELEASE = '1.1.5';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
 const VERSION = new URL(import.meta.url).searchParams.get('v');   // index.html içindeki app.js?v=...
 const back = `<a class="back" href="#arsiv">${icon('geri')}Arşiv</a>`;
 const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
@@ -256,7 +256,7 @@ function viewHome() {
     ${fresh ? `<section><h2>Sonuçlar açıldı</h2>${filmRow(other)}</section>` : ''}
     ${f.note ? `<p class="note">${esc(f.note)}</p>` : ''}${plot(f)}
     ${planCard(f)}${ratingForm(f)}
-    ${news ? `<section class="news"><h2>Son duyuru</h2><p>${esc(news.text)}</p><small>${day(news.at)}</small></section>` : ''}
+    ${news ? `<section class="news"><h2>Son duyuru</h2><p class="asis">${esc(news.text)}</p><small>${day(news.at)}</small></section>` : ''}
     ${other && !fresh ? `<section><h2>Geçen film</h2>${filmRow(other)}</section>` : ''}
     ${queue().length ? `<section><h2>Sıradaki filmler</h2><ul class="rows">${queue().map(f => `<li><a href="#film/${esc(f.id)}"><span class="thumb">${poster(f, 'mini')}</span><span class="t"><strong>${esc(f.title)}</strong>${f.director ? `<small>${esc(f.director)}</small>` : ''}<small>Yorumlama: ${slot(f).replace(/^Belli/, 'belli')}</small></span>${icon('ileri')}</a></li>`).join('')}</ul></section>` : ''}
     ${installCard() || pushCard()}</main>`;
@@ -337,17 +337,21 @@ const stats = list => `<dl class="stats">${list.map(([k, v]) => `<div><dt>${k}</
 function viewGroup() {
   const [last, ...older] = [...S.news].sort((a, b) => b.at.localeCompare(a.at));
   const people = active().sort((a, b) => (b.id === S.me.id) - (a.id === S.me.id) || a.name.localeCompare(b.name, 'tr'));
-  const rules = (S.rules || '').split('\n').map(r => r.replace(/^\s*(\d+[.)]|[-•*])\s+/, '').trim()).filter(Boolean);   // elle yazılmış numara ve çizgiler atılır
+  // Başkan nasıl yazdıysa öyle görünür; yalnızca başına "1.", "1)" ya da çizgi koyduğu satırlar madde olur.
+  const rules = (S.rules || '').trim(), rule = line => {
+    const [, mark, text] = line.match(/^\s*(\d{1,2}[.)](?!\d)|\d{1,2}-(?=\s)|[-–•*](?=\s))\s*(\S.*)$/) || [];
+    return mark ? `<p class="item"><b>${esc(mark)}</b><span>${esc(text)}</span></p>` : `<p class="asis">${esc(line) || '<br>'}</p>`;
+  };
   const seen = past(), means = seen.map(mean).filter(m => m != null);
   const del = n => S.me.isMod ? btn('del-news', 'Sil', 'quiet', `data-id="${n.id}"`) : '';
   return `${head('Grup')}<main>
     ${ticket(`<img class="logo" src="icons/logo.png" width="120" height="120" alt=""><div><h2>${esc(CONFIG.groupName)}</h2><p>${people.length} üye</p><p>Başkan: ${esc(people.filter(m => m.isMod).map(m => m.name).join(', '))}</p></div>`,
       stats([['İzlenen', `${seen.length} film`], ['Ortalama', means.length ? avg(means.reduce((t, x) => t + x, 0) / means.length) : '–'], ['Verilen', `${starSum(S.stars)} yıldız`]]))}
     <section><div class="sec"><h2>Duyurular</h2>${S.me.isMod ? btn('news-form', 'Duyuru yaz', 'quiet') : ''}</div>
-      ${last ? `<div class="news"><p>${esc(last.text)}</p><div class="sec"><small>${day(last.at)}</small>${del(last)}</div></div>` : '<p>Henüz duyuru yok.</p>'}
-      ${older.length ? `<details class="plain"><summary>Önceki duyurular (${older.length})</summary><ul class="log">${older.map(n => `<li><div><p>${esc(n.text)}</p><small>${day(n.at)}</small></div>${del(n)}</li>`).join('')}</ul></details>` : ''}</section>
-    <section><div class="sec"><h2>Grup kuralları</h2>${S.me.isMod ? btn('rules-form', rules.length ? 'Düzenle' : 'Kural ekle', 'quiet') : ''}</div>
-      ${rules.length ? `<ol class="rules">${rules.map(r => `<li>${esc(r)}</li>`).join('')}</ol>` : '<p>Henüz kural eklenmedi.</p>'}</section>
+      ${last ? `<div class="news"><p class="asis">${esc(last.text)}</p><div class="sec"><small>${day(last.at)}</small>${del(last)}</div></div>` : '<p>Henüz duyuru yok.</p>'}
+      ${older.length ? `<details class="plain"><summary>Önceki duyurular (${older.length})</summary><ul class="log">${older.map(n => `<li><div><p class="asis">${esc(n.text)}</p><small>${day(n.at)}</small></div>${del(n)}</li>`).join('')}</ul></details>` : ''}</section>
+    <section><div class="sec"><h2>Grup kuralları</h2>${S.me.isMod ? btn('rules-form', rules ? 'Düzenle' : 'Kural ekle', 'quiet') : ''}</div>
+      ${rules ? `<div class="rules">${rules.split('\n').map(rule).join('')}</div>` : '<p>Henüz kural eklenmedi.</p>'}</section>
     <section><h2>Üyeler</h2>
       <ul class="rows">${people.map(m => `<li><a href="#profil/${esc(m.id)}">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong>${m.id === S.me.id || m.isMod ? `<small>${[m.id === S.me.id && 'sen', m.isMod && 'başkan'].filter(Boolean).join(', ').replace(/^./, c => c.toLocaleUpperCase('tr'))}</small>` : ''}</span>${icon('ileri')}</a></li>`).join('')}</ul></section>
     ${installCard()}
@@ -876,7 +880,7 @@ const acts = {
   'past-open': async () => { const on = !S.pastOpen; await store.setPastOpen(on); await done(on ? 'Geçmiş filmler puanlamaya açıldı.' : 'Geçmiş filmler puanlamaya kapandı.'); },
   comment: key => { const [film, id] = key.split('/'); commentSheet(S.films.find(f => f.id === film), id); },
   'news-form': () => openSheet('Duyuru yaz', `<form data-form="news"><label for="f-text">Duyuru</label><textarea id="f-text" name="text" rows="4" required maxlength="1000"></textarea><label class="check"><input type="checkbox" name="push"> Bildirim olarak da gönder</label><button class="main">Yayınla</button></form>`),
-  'rules-form': () => openSheet('Grup kuralları', `<form data-form="rules"><label for="f-text">Her satıra bir kural yaz</label><textarea id="f-text" name="text" rows="8" maxlength="3000">${esc(S.rules || '')}</textarea><button class="main">Kaydet</button></form>`),
+  'rules-form': () => openSheet('Grup kuralları', `<form data-form="rules"><label for="f-text">Yazdığın gibi görünür <small>(başına 1. ya da - koyduğun satırlar madde olur)</small></label><textarea id="f-text" name="text" rows="8" maxlength="3000">${esc(S.rules || '')}</textarea><button class="main">Kaydet</button></form>`),
   'push-form': () => openSheet('Bildirim gönder', `<form data-form="push"><label for="f-to">Kime?</label><select id="f-to" name="to"><option value="">Herkese</option><option value="some">Seçtiğim üyelere</option></select>
     <fieldset class="picks" hidden><legend>Üyeleri seç</legend>${active().sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(m => `<label class="check"><input type="checkbox" name="who" value="${esc(m.id)}">${avatar(m)}<span>${esc(m.name)}</span></label>`).join('')}</fieldset>
     ${field('title', 'Başlık <small>(isteğe bağlı)</small>', 'maxlength="40" autocomplete="off"')}

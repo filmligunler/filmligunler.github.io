@@ -266,7 +266,7 @@ nav a[href="#yildiz"] .i{fill:var(--rose);color:var(--red)}
 .give input{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer}.give .i{width:32px;height:32px;color:var(--rose);transition:fill .15s,color .15s,scale .2s}.give label:has(input:checked) .i,.give label:has(~label input:checked) .i{fill:var(--red);color:var(--red)}
 .give input:active+.i{scale:1.15}.give input:focus-visible+.i{outline:2px solid var(--red);outline-offset:3px;border-radius:8px}.give output{margin-left:auto;color:var(--red);font-size:18px;white-space:nowrap}
 .rated{display:grid;justify-items:center}.rated .tk{width:100%}.rated .up{align-items:center}.rated .dial{width:116px;height:116px}.rated .dn p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
-.rules{margin:0;padding:14px 20px 14px 40px;background:var(--pink);border-radius:26px;display:grid;gap:8px}.rules li{overflow-wrap:anywhere}.rules li::marker{color:var(--red);font-weight:600}
+.asis{white-space:pre-wrap;overflow-wrap:anywhere}.rules{padding:16px 20px;background:var(--pink);border-radius:26px}.rules p{margin:0}.rules .item{display:flex;gap:5px;padding:4px 0}.item b{min-width:14px;color:var(--red);font-weight:600}.item span{min-width:0;overflow-wrap:anywhere}
 .rated .dn>div{width:100%}.rated .clip{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden}.rated .dn .quiet{padding-inline:0}
 .picks{border:0;margin:12px 0 0;padding:0;max-height:40vh;overflow-y:auto}.picks .av{width:36px;height:36px}
 .poll.fixed button:disabled{opacity:1;cursor:default}.poll.fixed .side:not(.on),.poll.fixed>button:disabled,.poll.fixed button.seat{opacity:.55}.poll .hint{margin:12px 0 0}
