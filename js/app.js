@@ -67,7 +67,7 @@ function readInvite() {
 const btn = (act, label, cls = '', data = '') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const empty = (title, text) => `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
 const head = (title, extra = '') => `<div class="awn" aria-hidden="true"></div><header>${extra}<h1>${title}</h1></header>`;
-const RELEASE = '1.1.2';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
+const RELEASE = '1.1.3';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
 const VERSION = new URL(import.meta.url).searchParams.get('v');   // index.html içindeki app.js?v=...
 const back = `<a class="back" href="#arsiv">${icon('geri')}Arşiv</a>`;
 const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
@@ -298,11 +298,20 @@ function viewStars() {
     ${table.length ? `<ul class="rows stars">${table.map(({ m, n }) => `<li><button type="button" data-act="stars" data-id="${esc(m.id)}">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong></span><span class="n" role="img" aria-label="${n} yıldız">${n}${icon('yildiz')}</span></button></li>`).join('')}</ul>`
       : empty('Henüz yıldız yok', S.me.isMod ? 'Öne çıkan bir üyeye yıldız verdiğinde burada görünür.' : 'Başkan, öne çıkan üyelere yıldız verdiğinde burada görünür.')}</main>`;
 }
+// Uygulama açılırken geçmiş yıldızlar bu gün teker teker girildi; ayrıntıda tek satırda toplanır, kayıtlar değişmez.
+const BULK_DAY = '2026-12-29';
+function starRows(id) {
+  const list = starList(id).map(s => ({ ...s, reasons: s.reason ? [s.reason] : [] }));
+  const bulk = list.filter(s => s.delta !== -1 && new Date(s.at).toLocaleDateString('sv', { timeZone: 'Europe/Istanbul' }) === BULK_DAY);
+  if (bulk.length < 2) return list;
+  const one = { ...bulk[0], delta: starSum(bulk), reasons: [...new Set(bulk.flatMap(s => s.reasons).reverse())] };
+  return list.filter(s => s === bulk[0] || !bulk.includes(s)).map(s => s === bulk[0] ? one : s);
+}
 // Verilen ve silinen bütün yıldızlar sayısıyla listelenir; sebebi yazılmışsa altında durur.
 function starSheet(id) {
-  const list = starList(id);
+  const list = starRows(id);
   openSheet(esc(name(id)), `<div class="total">${avatar(S.members.find(m => m.id === id))}<p><small>Toplam</small><span>${starsOf(id)} yıldız ${icon('yildiz')}</span></p></div>
-    ${list.length ? `<ul class="log">${list.map(s => `<li><div><div class="hd"><strong${s.delta === -1 ? ' class="less"' : ''}>${s.delta === -1 ? '−' : '+'}${Math.abs(s.delta || 1)} yıldız</strong><small>${day(s.at)}</small></div>${s.reason ? `<p>${esc(s.reason)}</p>` : ''}</div></li>`).join('')}</ul>` : ''}`);
+    ${list.length ? `<ul class="log">${list.map(s => `<li><div><div class="hd"><strong${s.delta === -1 ? ' class="less"' : ''}>${s.delta === -1 ? '−' : '+'}${Math.abs(s.delta || 1)} yıldız</strong><small>${day(s.at)}</small></div>${s.reasons.map(r => `<p>${esc(r)}</p>`).join('')}</div></li>`).join('')}</ul>` : ''}`);
 }
 
 const avatar = (m, bg = m?.bg) => `<i class="av" aria-hidden="true"${bg ? ` style="background:${esc(bg)}"` : ''}>${m?.img ? `<img src="${esc(m.img)}" alt="">` : esc([...(m?.name || '?')][0].toLocaleUpperCase('tr'))}</i>`;
