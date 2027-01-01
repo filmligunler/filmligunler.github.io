@@ -1,4 +1,5 @@
 import { enterFilm, guard, leaveWelcome, playIntro, playStar } from './acilis.js';
+import { playBirthday } from './dogum.js';
 import { MOST, playReel, stopBetween } from './serit.js';
 import { setStat, viewStats } from './istatistik.js';
 import { CONFIG } from './config.js';
@@ -66,7 +67,7 @@ function readInvite() {
 const btn = (act, label, cls = '', data = '') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const empty = (title, text) => `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
 const head = (title, extra = '') => `<div class="awn" aria-hidden="true"></div><header>${extra}<h1>${title}</h1></header>`;
-const RELEASE = '1.0.3';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
+const RELEASE = '1.1.0';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
 const VERSION = new URL(import.meta.url).searchParams.get('v');   // index.html içindeki app.js?v=...
 const back = `<a class="back" href="#arsiv">${icon('geri')}Arşiv</a>`;
 const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
@@ -382,7 +383,19 @@ function viewProfile(id = S.me.id) {
 const row = (act, title, sub = '', id = '', lead = '') => `<li><button type="button" data-act="${act}" data-id="${esc(id)}">${lead}<span class="t"><strong>${title}</strong>${sub ? `<small>${sub}</small>` : ''}</span>${icon('ileri')}</button></li>`;
 
 // Geçici: başkanlar yeni animasyonları temsili olarak izler; renk, yıldız ve kayıtlar değişmez.
-const previews = () => `<section><h2>Animasyonları izle</h2><p class="sub">Yalnızca gösterim içindir. Yıldız sayın ve arka plan rengin değişmez.</p><ul class="rows">${row('replay', 'İlk açılış', 'Yeni üyenin ilk girişte göreceği', 'new')}${row('replay', 'Yıldız kazanma', 'Yıldız kazanan üyenin göreceği', 'show')}${[10, 25, 50].map(n => row('replay', `${n}. film`, `${n}. filmine puan veren üyenin göreceği`, `film${n}`)).join('')}</ul></section>`;
+const previews = () => `<section><h2>Animasyonları izle</h2><p class="sub">Yalnızca gösterim içindir. Yıldız sayın ve arka plan rengin değişmez.</p><ul class="rows">${row('replay', 'İlk açılış', 'Yeni üyenin ilk girişte göreceği', 'new')}${row('replay', 'Yıldız kazanma', 'Yıldız kazanan üyenin göreceği', 'show')}${row('replay', 'Doğum günü', 'Doğum günü olan üyenin göreceği', 'dogum')}${[10, 25, 50].map(n => row('replay', `${n}. film`, `${n}. filmine puan veren üyenin göreceği`, `film${n}`)).join('')}</ul></section>`;
+
+// Doğum günleri: tarihler yıl-ay-gün metnidir, saat dilimi karışmasın diye öğlene kurulur.
+const byName = (a, b) => a.name.localeCompare(b.name, 'tr');
+const bornText = born => new Date(`${born}T12:00`).toLocaleDateString('tr', { day: 'numeric', month: 'long', year: 'numeric' });
+const PARTY = { sent: 'Kutlama hazır, bugün uygulamaya girince görecek', today: 'Bugün doğum günü, uygulamaya girince kutlanacak', done: 'Bugün kutlandı, yıldızını aldı' };
+function birthdays() {
+  const all = active(), set = all.filter(m => m.born).length;
+  return `<section><h2>Doğum günleri</h2><p class="sub">Kutlanan üye o gün uygulamaya girince doğum günü animasyonuyla karşılanır ve bir yıldız kazanır.</p><ul class="rows">
+    ${all.filter(m => m.party).sort(byName).map(m => m.party === 'sent' ? row('party-undo', esc(m.name), PARTY.sent, m.id, avatar(m)) : `<li class="still">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong><small>${PARTY[m.party]}</small></span></li>`).join('')}
+    ${row('party-form', 'Doğum günü kutla', 'Seçtiğin üyeye bugün için gönder')}${row('born-list', 'Doğum tarihleri', set ? `${all.length} üyeden ${set} kişinin tarihi girildi` : 'Tarihi girilen üye her yıl o gün kendiliğinden kutlanır')}</ul></section>`;
+}
+const bornList = () => openSheet('Doğum tarihleri', `<p>Tarihi girilen üye her yıl o gün kendiliğinden kutlanır. Tarihleri yalnızca başkan görür.</p><ul class="rows">${active().sort(byName).map(m => row('born-form', esc(m.name), m.born ? bornText(m.born) : 'Girilmedi', m.id, avatar(m))).join('')}</ul>`);
 
 function viewManage() {
   if (!S.me.isMod) return viewHome();
@@ -401,6 +414,7 @@ function viewManage() {
       : '<p>Yayında film yok. Film eklediğinde burada görünür.</p>'}
       ${watch.length ? `<ul class="rows">${watch.map(f => { const n = CHOICES.map(([k]) => votersOf(f, k).length); return row('plans', 'Kimler izleyecek?', `${watch.length > 1 ? `${esc(f.title)}: ` : ''}${n[0]} izleyecek, ${n[1]} izlemeyecek, ${n[2]} izledi`, f.id); }).join('')}</ul>` : ''}</section>
     <section><h2>Sıradaki filmler</h2>${next.length ? `<p class="sub">Haftanın filminin yorumlama günü bitince, saat 00:00’da ilk sıradaki öne geçer.</p><ul class="rows">${next.map(f => row('film-form', esc(f.title), dayOf(f) ? slot(f) : 'Yorumlama günü belli değil', f.id, `<span class="thumb">${poster(f, 'mini')}</span>`)).join('')}</ul>` : '<p class="sub">Sırada başka film yok. Önümüzdeki haftaların filmlerini şimdiden ekleyebilirsin.</p>'}</section>
+    ${birthdays()}
     <section><h2>Geçmiş filmlere puan</h2><ul class="rows"><li><button type="button" role="switch" aria-checked="${!!S.pastOpen}" data-act="past-open"><span class="t"><strong>Puan ve yorum ${S.pastOpen ? 'açık' : 'kapalı'}</strong><small>${S.pastOpen ? 'Puan vermemiş üyeler geçmiş filmlere puan ve yorum ekleyebilir.' : 'Üyeler geçmiş filmlere puan ve yorum ekleyemez.'}</small></span><i class="sw"></i></button></li></ul><p class="sub under">Haftanın filmi ve puanlama bitişi henüz gelmemiş filmler bundan etkilenmez.</p></section>
     <section><div class="sec"><h2>Eski filmler</h2>${btn('old-form', 'Eski film ekle', 'quiet')}</div><p class="sub">Uygulamadan önce izlediğiniz filmleri ve üyelerin verdiği puanları buradan gir. ${S.films.some(f => f.old) ? `Şimdiye kadar ${S.films.filter(f => f.old).length} film eklendi; düzeltmek için arşivden filmi aç.` : ''}</p></section>
     <section><h2>WhatsApp'ta paylaş</h2><p class="sub">Metin hazır açılır, sen grubu seçip gönderirsin.</p><ul class="rows">
@@ -601,27 +615,43 @@ function intro() {
   playIntro({ seller: esc(seller?.img || ''), name: esc(S.me.name), face: avatar(self(), !asNew && S.me.bg || bgPick || COLORS[0][0]) });
 }
 // Yeni kazanılan yıldızlar bir kez kutlanır; en son hangisinin görüldüğü sunucuda durur. Yıldız varken animasyon bitene kadar ekrana dokunulamaz.
-let fameTimer, starAt = 0, unguard = null;
+// Doğum günü gelen üyeye yıldızı girdiği an verilir ve kendi animasyonuyla gösterilir; yarıda kapatırsa bir dahaki girişinde yeniden oynar.
+let fameTimer, starAt = 0, unguard = null, celebrating = false;
 const free = () => { unguard?.(); unguard = null; };
 function fame() {
+  if (celebrating) return;
   clearTimeout(fameTimer);
   if (!S?.me.starSeen) return free();
   const key = `filmligunler-yildiz:${S.me.id}`, local = localStorage.getItem(key) || '', seen = local > S.me.starSeen ? local : S.me.starSeen;
-  const mine = starList(S.me.id), fresh = mine.filter(s => s.at > seen), n = starSum(fresh);
-  if (n < 1) return free();   // yeni yıldız yok ya da verilip silinmiş
+  const fresh = starList(S.me.id).filter(s => s.at > seen), total = starSum(fresh), cake = S.me.bday || (total > 0 && fresh.some(s => s.bday)), n = fresh.some(s => s.bday) ? total - 1 : total;
+  if (n < 1 && !cake) return free();   // yeni yıldız yok ya da verilip silinmiş
   // Pencere açıkken, yazı yazarken ya da puan verirken araya girmez.
   if (document.hidden || sheet.open || turning || $('.fame,.reel,.welcome') || document.activeElement?.matches('input:not([type=range]),textarea,select')) { free(); fameTimer = setTimeout(fame, 600); return; }
   unguard ||= guard();
   if ($('.intro,.flyer') || performance.now() < starAt) { fameTimer = setTimeout(fame, 100); return; }
-  const given = [];
-  for (const s of fresh) if (s.delta !== -1 && starSum(given) < n) given.push(s);   // silinen varsa eskiler sayılmaz
-  playStar({ face: avatar(self()), count: n, reasons: given.map(s => s.reason).filter(Boolean).map(esc) }).then(() => {
-    localStorage.setItem(key, mine[0].at);
-    if (S) { S.me.starSeen = mine[0].at; shown = digest(S); }
-    store.starSeen(mine[0].at).catch(() => {});   // bağlantı yoksa bu telefondaki kayıt yeter
-    fame();
-  });
-  free();
+  celebrating = true;
+  celebrate(key, fresh, n, cake).finally(() => { free(); celebrating = false; fame(); });
+}
+async function celebrate(key, fresh, n, cake) {
+  const face = avatar(self()), id = S.me.id, here = () => S?.me.id === id;
+  let last = fresh[0]?.at;
+  if (S.me.bday) {
+    const at = await store.birthday().catch(() => null);   // bağlantı yoksa ya da başka telefonda kutlandıysa bir dahaki yenilemede bakılır
+    if (!here()) return;
+    S.me.bday = false;
+    if (!at) { shown = ''; cake = false; } else last = at;
+  }
+  if (cake) { const play = playBirthday({ face, name: esc(S.me.name) }); free(); await play; }
+  if (n > 0) {
+    const given = [];
+    for (const s of fresh) if (s.delta !== -1 && !s.bday && starSum(given) < n) given.push(s);   // silinen varsa eskiler sayılmaz
+    const play = playStar({ face, count: n, reasons: given.map(s => s.reason).filter(Boolean).map(esc) }); free(); await play;
+  }
+  if (!last || (!cake && n < 1)) return;
+  localStorage.setItem(key, last);
+  if (here()) { S.me.starSeen = last; shown = digest(S); }
+  store.starSeen(last).catch(() => {});   // bağlantı yoksa bu telefondaki kayıt yeter
+  if (cake) quiet();   // yeni yıldız sayfalarda görünsün
 }
 // Yalnızca deneme sürümünde: animasyonu istendiği kadar oynatan düğme.
 if (store.isDemo) {
@@ -631,6 +661,7 @@ if (store.isDemo) {
 function replay(kind) {
   if (kind.startsWith('film')) { closeSheet(); reel(+kind.slice(4), '', true).then(() => toast('Gösterim bitti.')); return; }
   if (kind === 'show') { playStar({ face: avatar(self()), count: 1, reasons: ['Örnek sebep: Film gecesinin sunumu'] }).then(() => toast('Gösterim bitti, yıldız sayın değişmedi.')); return; }
+  if (kind === 'dogum') { closeSheet(); playBirthday({ face: avatar(self()), name: esc(S.me.name) }).then(() => toast('Gösterim bitti, yıldız sayın değişmedi.')); return; }
   const many = { star: 1, star3: 3 }[kind];
   if (many) { closeSheet(); playStar({ face: avatar(self()), count: many, reasons: ['Parazit tartışmasını açan yorum', 'Dört haftadır ilk puan veren üye', 'Film gecesinin sunumu'].slice(0, many) }); return; }
   closeSheet(); asNew = kind === 'new'; bgPick = asNew ? S.me.bg : '';
@@ -811,6 +842,11 @@ const acts = {
   stars: starSheet,
   seen: id => { location.hash = `izlenen/${id}`; },
   'unstar-form': () => openSheet('Yıldız sil', `<form data-form="unstar"><label for="f-memberId">Kimden?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().filter(m => starsOf(m.id)).map(m => `<option value="${esc(m.id)}">${esc(m.name)} (${starsOf(m.id)} yıldız)</option>`).join('')}</select>${field('reason', 'Sebebi (isteğe bağlı)', 'maxlength="140"')}<button class="main">Yıldızı sil</button></form>`),
+  'party-form': () => openSheet('Doğum günü kutla', `<form data-form="party"><label for="f-memberId">Kimin doğum günü?</label><select id="f-memberId" name="memberId" required><option value="">Üye seç</option>${active().filter(m => !m.party).sort(byName).map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select><p class="hint left">Yalnızca bugün geçerlidir. Üye bugün uygulamaya girince animasyonu görür ve “Doğum günü” sebebiyle bir yıldız kazanır. Girmezse kutlama da yıldız da kalkar.</p><button class="main">Kutlamayı gönder</button></form>`),
+  'party-undo': id => ask('Kutlama geri alınsın mı?', `${esc(name(id))} henüz görmedi. Geri alırsan animasyon oynamaz, yıldız da verilmez.`, 'Geri al', async () => { await store.sendParty(id, false); await done('Kutlama geri alındı.'); }),
+  'born-list': bornList,
+  'born-form': id => { const born = S.members.find(m => m.id === id)?.born; openSheet(esc(name(id)), `<form data-form="born" data-id="${esc(id)}">${field('born', 'Doğum tarihi', `type="date" required min="1900-01-01" max="${new Date().toLocaleDateString('sv')}"`, born || '')}<button class="main">Kaydet</button></form>${born ? `<div class="acts add">${btn('born-clear', 'Tarihi sil', 'quiet', `data-id="${esc(id)}"`)}</div>` : ''}`); },
+  'born-clear': async id => { await store.setBorn(id, null); await refresh(); bornList(); toast('Doğum tarihi silindi.'); },
   plan: votePlan,
   plans: planSheet,
   'rate-for': rateSheet,
@@ -832,7 +868,7 @@ const acts = {
   'del-member': id => ask('Üye pasif yapılsın mı?', `${esc(name(id))} grupta görünmez ve giriş yapamaz. Puanları ve yorumları filmlerde kalır. İstediğin zaman Yönet sayfasından yeniden aktif yaparsın.`, 'Pasif yap', async () => { await store.removeMember(id); await done(`${name(id)} pasif yapıldı.`); }),
   'restore-member': async id => { await store.restoreMember(id); await done(`${name(id)} yeniden aktif.`); },
   'renew-code': () => ask('Davet kodu yenilensin mi?', 'Eski davet linkiyle artık giriş yapılamaz. Şimdi girmiş olanlar etkilenmez; gruba yeni linki göndermen gerekir.', 'Kodu yenile', async () => { await store.renewCode(); await done('Davet kodu yenilendi.'); }),
-  'replay-form': () => openSheet('Animasyonu oynat', `<p>Hangi üyenin göreceği hâli oynasın?</p><div class="acts">${btn('replay', 'İlk kez giren üye', 'main', 'data-id="new"')}${btn('replay', 'Profili hazır üye', '', 'data-id="old"')}${btn('replay', 'Sonraki açılışlar', '', 'data-id="open"')}${btn('replay', 'Yıldız kazanınca', '', 'data-id="star"')}${btn('replay', 'Üç yıldız birden', '', 'data-id="star3"')}${btn('replay', '10. film', '', 'data-id="film10"')}${btn('replay', '25. film', '', 'data-id="film25"')}${btn('replay', '50. film', '', 'data-id="film50"')}</div>`),
+  'replay-form': () => openSheet('Animasyonu oynat', `<p>Hangi üyenin göreceği hâli oynasın?</p><div class="acts">${btn('replay', 'İlk kez giren üye', 'main', 'data-id="new"')}${btn('replay', 'Profili hazır üye', '', 'data-id="old"')}${btn('replay', 'Sonraki açılışlar', '', 'data-id="open"')}${btn('replay', 'Yıldız kazanınca', '', 'data-id="star"')}${btn('replay', 'Üç yıldız birden', '', 'data-id="star3"')}${btn('replay', 'Doğum günü', '', 'data-id="dogum"')}${btn('replay', '10. film', '', 'data-id="film10"')}${btn('replay', '25. film', '', 'data-id="film25"')}${btn('replay', '50. film', '', 'data-id="film50"')}</div>`),
   replay,
   'replay-end': () => { asNew = false; bgPick = ''; render(); },
   'reset-demo': () => ask('Örnek veriler sıfırlansın mı?', 'Denerken yaptığın bütün değişiklikler silinir.', 'Sıfırla', async () => { await store.resetDemo(); draft = null; localStorage.removeItem(INVITE); location.hash = ''; await done('Örnek veriler yenilendi.'); }),
@@ -932,6 +968,8 @@ const forms = {
     await store.addStar(d.memberId, d.reason, n); await refresh();
     offerShare(`${esc(name(d.memberId))} ${won}`, `⭐ *${name(d.memberId)}* ${won}!${d.reason.trim() ? `\n${d.reason.trim()}` : ''}`);
   },
+  party: async d => { await store.sendParty(d.memberId, true); await done(`${name(d.memberId)} için kutlama hazır.`); },
+  born: async (d, el) => { await store.setBorn(el.dataset.id, d.born); await refresh(); bornList(); toast(`${name(el.dataset.id)}: doğum tarihi kaydedildi.`); },
   unstar: async d => { await store.removeStar(d.memberId, d.reason); await done(`${name(d.memberId)}: bir yıldız silindi.`); },
   rules: async d => { await store.setRules(d.text); await done('Grup kuralları kaydedildi.'); },
   push: async (d, el) => {

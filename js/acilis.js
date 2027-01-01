@@ -3,7 +3,7 @@ import { icon } from './ui.js';
 // İlk giriş: film gişesinin ışıkları yanar, kepenk kalkar, gişedeki başkan üyeyi karşılar, adına kesilen bilet gişenin
 // arkasından yükselir. Dokununca koçan kopar, tabeladaki logoya hızla yaklaşılır; arkasından üyenin çizimi ve sıradaki ekran parça parça gelir.
 // Gişenin zamanlaması css/app.css içinde (.intro), sayfanın gelişi burada.
-const corn = '<svg viewBox="0 0 40 40"><g fill="#fff0c2" stroke="#d9963c" stroke-width="1.6"><circle cx="13" cy="16" r="8.5"/><circle cx="26" cy="13" r="8.5"/><circle cx="28" cy="25" r="8"/><circle cx="16" cy="27" r="8"/></g><circle cx="20.5" cy="20" r="7.5" fill="#fff0c2"/><path d="M15 20q4-4 8 0" fill="none" stroke="#d9963c" stroke-width="1.6" stroke-linecap="round"/></svg>';
+export const corn = '<svg viewBox="0 0 40 40"><g fill="#fff0c2" stroke="#d9963c" stroke-width="1.6"><circle cx="13" cy="16" r="8.5"/><circle cx="26" cy="13" r="8.5"/><circle cx="28" cy="25" r="8"/><circle cx="16" cy="27" r="8"/></g><circle cx="20.5" cy="20" r="7.5" fill="#fff0c2"/><path d="M15 20q4-4 8 0" fill="none" stroke="#d9963c" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const COUNT = 22, ARRIVE = 2150, END = 3950, DIM = 700;   // dokunuştan sonra, ms
 
 const still = () => document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -109,7 +109,7 @@ export function guard() {
 }
 
 // Ortadan yukarı fırlayıp iki yana dökülen parçalar; uçuşları css/app.css içinde (in-side, in-toss).
-const burst = (piece, n = COUNT) => Array.from({ length: n }, (_, i) => {
+export const burst = (piece, n = COUNT) => Array.from({ length: n }, (_, i) => {
   const side = (i + .5) / n * 2 - 1, high = 70 + i * 53 % 200;
   return `<i style="--dx:${Math.round(side * 215 + (side < 0 ? -25 : 25))}px;--up:${-high}px;--r:${(side < 0 ? -1 : 1) * (200 + i * 97 % 260)}deg;--d:${i * 37 % 110}ms"><b style="scale:${(.7 + i * 13 % 7 / 12).toFixed(2)}">${piece(i)}</b></i>`;
 }).join('');

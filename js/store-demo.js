@@ -102,6 +102,10 @@ function crowded() {
   return { films, ratings };
 }
 const topOf = u => Math.max(u.filmTop || 0, db.ratings.filter(r => r.memberId === u.id).length);   // kutlama tekrarlanmasın diye en yüksek sayı
+// Doğum günü kuralları kurulum.sql içindeki is_bday ve party ile aynı.
+const today = () => new Date().toLocaleDateString('sv');
+const isBday = (born, day) => { if (!born) return false; const y = +day.slice(0, 4), md = born.slice(5), leap = new Date(y, 1, 29).getMonth() === 1; return (md === '02-29' && !leap ? '02-28' : md) === day.slice(5); };
+const party = m => m.cakeDay === today() ? 'done' : m.partyDay === today() ? 'sent' : isBday(m.born, today()) ? 'today' : null;
 const film = fid => db.films.find(f => f.id === fid) || fail('Film bulunamadı.');
 const member = mid => db.members.find(m => m.id === mid) || fail('Üye bulunamadı.');
 
@@ -133,9 +137,9 @@ export const store = {
     const extra = new URLSearchParams(location.search).has('dolu') ? crowded() : null;   // ?ornek&dolu: istatistikler için üç yıllık örnek arşiv, kaydedilmez
     if (extra) { films.unshift(...extra.films); for (const f of extra.films) { open.add(f.id); rated[f.id] = extra.ratings.filter(r => r.filmId === f.id).map(r => r.memberId); } }
     return structuredClone({
-      me: { id: u.id, name: u.name, isMod: u.isMod, bg: u.bg, starSeen: u.starSeen, filmTop: topOf(u) }, rules: db.rules || '',
+      me: { id: u.id, name: u.name, isMod: u.isMod, bg: u.bg, starSeen: u.starSeen, filmTop: topOf(u), bday: ['sent', 'today'].includes(party(u)) }, rules: db.rules || '',
       inviteCode: u.isMod ? db.inviteCode : null,
-      members: db.members.map(({ art, ...m }) => ({ ...m, img: artUrl(art) })),
+      members: db.members.map(({ art, born, partyDay, cakeDay, ...m }) => ({ ...m, img: artUrl(art), ...(u.isMod && { born: born || null, party: party({ born, partyDay, cakeDay }) }) })),
       pastOpen: u.isMod ? db.pastOpen !== false : null,
       films: films.map(f => ({ ...f, canRate: canRate(f, current), closeAt: u.isMod ? f.closeAt : null })), current: current?.id || null,
       ratings: [...(extra?.ratings || []), ...db.ratings.filter(r => open.has(r.filmId) || r.memberId === u.id)],
@@ -240,6 +244,23 @@ export const store = {
     mod(); member(memberId);
     if (db.stars.reduce((t, s) => t + (s.memberId === memberId ? s.delta || 1 : 0), 0) < 1) fail('Bu üyenin silinecek yıldızı yok.');
     db.stars.push({ id: id(), memberId, reason: reason.trim(), delta: -1, at: new Date().toISOString() }); save();
+  },
+
+  async setBorn(memberId, born) {
+    mod(); const m = member(memberId);
+    if (born && (born < '1900-01-01' || born > today())) fail('Doğum tarihi doğru görünmüyor, yılını kontrol et.');
+    m.born = born || null; save();
+  },
+  async sendParty(memberId, on) {
+    mod(); const m = member(memberId);
+    if (party(m) === 'done') fail('Bu üyenin doğum günü bugün zaten kutlandı.');
+    m.partyDay = on ? today() : null; save();
+  },
+  async birthday() {
+    const u = user(), at = new Date().toISOString();
+    if (!['sent', 'today'].includes(party(u))) return null;
+    u.cakeDay = today(); db.stars.push({ id: id(), memberId: u.id, reason: 'Doğum günü', delta: 1, bday: true, at }); save();
+    return at;
   },
 
   async addNews(text) {

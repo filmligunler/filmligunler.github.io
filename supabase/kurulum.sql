@@ -135,6 +135,11 @@ alter table fg.stars drop constraint if exists stars_delta_check;
 alter table fg.stars add constraint stars_delta_check check (delta = -1 or delta between 1 and 5);
 -- Üyenin kutlamasını gördüğü son yıldızın zamanı. Eklendiği an var olan yıldızlar görülmüş sayılır.
 alter table fg.members add column if not exists star_seen timestamptz not null default now();
+-- Doğum günü. born: doğum tarihi (yalnızca başkanlar görür), party_day: başkanın elle kutlama gönderdiği gün, cake_day: son kutlandığı gün.
+alter table fg.members add column if not exists born date;
+alter table fg.members add column if not exists party_day date;
+alter table fg.members add column if not exists cake_day date;
+alter table fg.stars add column if not exists bday boolean not null default false;   -- doğum günü hediyesi olan yıldız
 create table if not exists fg.news (
   id uuid primary key default gen_random_uuid(),
   text text not null check (char_length(text) between 1 and 1000),
@@ -252,6 +257,14 @@ language sql volatile security definer set search_path = '' as
 $$ delete from fg.sessions where token_hash = fg.hash(p_token) $$;
 
 -- Ekranların ihtiyaç duyduğu her şey. Oturum geçersizse null.
+-- Doğum günleri Türkiye saatine göredir. 29 Şubat'ta doğanların günü, artık olmayan yıllarda 28 Şubat'tır.
+create or replace function fg.today() returns date language sql stable set search_path = '' as $$ select (now() at time zone 'Europe/Istanbul')::date $$;
+create or replace function fg.is_bday(p_born date, p_day date) returns boolean language sql immutable set search_path = '' as
+$$ select coalesce((p_born + make_interval(years => (extract(year from p_day) - extract(year from p_born))::int))::date = p_day, false) $$;
+-- Başkanın gördüğü durum: done bugün kutlandı, sent elle gönderildi, today bugün doğum günü; son ikisi üyenin girmesini bekler.
+create or replace function fg.party(m fg.members) returns text language sql stable set search_path = '' as
+$$ select case when m.cake_day = fg.today() then 'done' when m.party_day = fg.today() then 'sent' when fg.is_bday(m.born, fg.today()) then 'today' end $$;
+
 create or replace function public.fg_load(p_token text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare u fg.members; cur uuid := fg.current_film();
@@ -259,11 +272,12 @@ begin
   begin u := fg.me(p_token); exception when raise_exception then return null; end;
   return jsonb_build_object(
     'now', now(), 'current', cur,
-    'me', jsonb_build_object('id', u.id, 'name', u.name, 'isMod', u.is_mod, 'bg', u.bg, 'starSeen', u.star_seen, 'filmTop', u.film_top),
+    'me', jsonb_build_object('id', u.id, 'name', u.name, 'isMod', u.is_mod, 'bg', u.bg, 'starSeen', u.star_seen, 'filmTop', u.film_top, 'bday', coalesce(fg.party(u) in ('sent', 'today'), false)),
     'rules', (select rules from fg.settings),
     'inviteCode', case when u.is_mod then (select invite_code from fg.settings) end,
     'pastOpen', case when u.is_mod then (select past_open from fg.settings) end,
-    'members', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'isMod', is_mod, 'active', active, 'bg', bg, 'artRev', case when art = '' then '' else left(fg.hash(art), 12) end) order by joined_at, id), '[]') from fg.members),
+    'members', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'isMod', is_mod, 'active', active, 'bg', bg, 'artRev', case when art = '' then '' else left(fg.hash(art), 12) end)
+                  || case when u.is_mod then jsonb_build_object('born', born, 'party', fg.party(m)) else '{}' end order by joined_at, id), '[]') from fg.members m),
     'films', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'director', director, 'year', year, 'minutes', minutes, 'note', note, 'posterRev', poster_rev, 'genre', genre, 'overview', overview, 'imdbId', imdb_id, 'imdbRating', imdb_rating, 'startAt', start_at, 'rateAt', rate_at, 'endAt', end_at, 'day', day, 'old', old, 'openEnd', open_end, 'canRate', fg.can_rate(f, cur), 'closeAt', case when u.is_mod then close_at end)
                 order by coalesce(rate_at <= now(), false) desc, fg.film_order(f), fg.film_time(f) nulls first, added_at, id), '[]')
                 from fg.films f),
@@ -273,7 +287,7 @@ begin
                 (select r.film_id, jsonb_agg(r.member_id order by r.member_id) ids from fg.ratings r group by r.film_id) x),
     'plans', (select coalesce(jsonb_agg(jsonb_build_object('filmId', p.film_id, 'memberId', p.member_id, 'choice', p.choice, 'seat', p.seat, 'going', case p.choice when 'yes' then true when 'no' then false end) order by p.film_id, p.at, p.member_id), '[]')
                 from fg.plans p join fg.films f on f.id = p.film_id where f.rate_at is null or f.rate_at > now()),
-    'stars', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'memberId', member_id, 'reason', reason, 'delta', delta, 'at', at) order by at, id), '[]') from fg.stars),
+    'stars', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'memberId', member_id, 'reason', reason, 'delta', delta, 'bday', bday, 'at', at) order by at, id), '[]') from fg.stars),
     'news', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'text', text, 'at', at) order by at, id), '[]') from fg.news));
 end $$;
 
@@ -487,6 +501,39 @@ create or replace function public.fg_star_seen(p_token text, p_at timestamptz) r
 language plpgsql volatile security definer set search_path = '' as $$
 declare u fg.members := fg.me(p_token);
 begin update fg.members set star_seen = greatest(star_seen, least(p_at, now())) where id = u.id; end $$;
+
+-- Doğum tarihi; boş bırakılırsa silinir.
+create or replace function public.fg_set_born(p_token text, p_member uuid, p_born date) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform fg.moderator(p_token);
+  if p_born not between '1900-01-01' and fg.today() then raise exception 'Doğum tarihi doğru görünmüyor, yılını kontrol et.'; end if;
+  update fg.members set born = p_born where id = p_member and active;
+  if not found then raise exception 'Üye bulunamadı.'; end if;
+end $$;
+-- Başkan doğum günü kutlamasını bugün için gönderir ya da üye görmeden geri alır.
+create or replace function public.fg_send_party(p_token text, p_member uuid, p_on boolean) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare m fg.members;
+begin
+  perform fg.moderator(p_token);
+  select x.* into m from fg.members x where x.id = p_member and x.active for update;
+  if m.id is null then raise exception 'Üye bulunamadı.'; end if;
+  if m.cake_day = fg.today() then raise exception 'Bu üyenin doğum günü bugün zaten kutlandı.'; end if;
+  update fg.members set party_day = case when p_on then fg.today() end where id = p_member;
+end $$;
+-- Günü gelen üye uygulamaya girince çağrılır: yıldızını bir kez verir, yıldızın zamanını döndürür. Kutlanacak bir şey yoksa boş döner.
+-- told: kutlamayı zaten ekranda görüyor, ayrıca yıldız bildirimi gitmesin.
+create or replace function public.fg_birthday(p_token text) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare u fg.members := fg.me(p_token); t timestamptz;
+begin
+  select x.* into u from fg.members x where x.id = u.id for update;
+  if fg.party(u) is null or fg.party(u) = 'done' then return null; end if;
+  update fg.members set cake_day = fg.today() where id = u.id;
+  insert into fg.stars (member_id, reason, bday, told) values (u.id, 'Doğum günü', true, true) returning at into t;
+  return to_jsonb(t);
+end $$;
 
 -- Yıldız silme: kayıt silinmez, sebebiyle birlikte -1 yazılır; toplam sıfırın altına inmez.
 drop function if exists public.fg_delete_star(text, uuid);
