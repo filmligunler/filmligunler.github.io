@@ -67,7 +67,7 @@ function readInvite() {
 const btn = (act, label, cls = '', data = '') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const empty = (title, text) => `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
 const head = (title, extra = '') => `<div class="awn" aria-hidden="true"></div><header>${extra}<h1>${title}</h1></header>`;
-const RELEASE = '1.1.0';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
+const RELEASE = '1.1.1';   // profilde görünen sürüm; üyeye çıkan her yayında elle artar
 const VERSION = new URL(import.meta.url).searchParams.get('v');   // index.html içindeki app.js?v=...
 const back = `<a class="back" href="#arsiv">${icon('geri')}Arşiv</a>`;
 const mascot = '<img class="mascot" src="icons/misir.png" alt="">';
@@ -298,11 +298,11 @@ function viewStars() {
     ${table.length ? `<ul class="rows stars">${table.map(({ m, n }) => `<li><button type="button" data-act="stars" data-id="${esc(m.id)}">${avatar(m)}<span class="t"><strong>${esc(m.name)}</strong></span><span class="n" role="img" aria-label="${n} yıldız">${n}${icon('yildiz')}</span></button></li>`).join('')}</ul>`
       : empty('Henüz yıldız yok', S.me.isMod ? 'Öne çıkan bir üyeye yıldız verdiğinde burada görünür.' : 'Başkan, öne çıkan üyelere yıldız verdiğinde burada görünür.')}</main>`;
 }
-// Yalnızca sebebi yazılmış yıldızlar listelenir.
+// Sebebi yazılmış yıldızlar ve silinen yıldızların hepsi listelenir.
 function starSheet(id) {
-  const list = starList(id).filter(s => s.reason);
+  const list = starList(id).filter(s => s.reason || s.delta === -1);
   openSheet(esc(name(id)), `<div class="total">${avatar(S.members.find(m => m.id === id))}<p><small>Toplam</small><span>${starsOf(id)} yıldız ${icon('yildiz')}</span></p></div>
-    ${list.length ? `<ul class="log">${list.map(s => `<li><div><p>${esc(s.reason)}</p><small>${s.delta === -1 ? 'Yıldız silindi, ' : s.delta > 1 ? `${s.delta} yıldız, ` : ''}${day(s.at)}</small></div></li>`).join('')}</ul>` : ''}`);
+    ${list.length ? `<ul class="log">${list.map(s => `<li><div><p>${esc(s.reason) || 'Yıldız silindi'}</p><small>${s.delta === -1 && s.reason ? 'Yıldız silindi, ' : s.delta > 1 ? `${s.delta} yıldız, ` : ''}${day(s.at)}</small></div></li>`).join('')}</ul>` : ''}`);
 }
 
 const avatar = (m, bg = m?.bg) => `<i class="av" aria-hidden="true"${bg ? ` style="background:${esc(bg)}"` : ''}>${m?.img ? `<img src="${esc(m.img)}" alt="">` : esc([...(m?.name || '?')][0].toLocaleUpperCase('tr'))}</i>`;
